@@ -2,3 +2,13 @@
 __pycache__/
 *.pyc
 node_modules/
+
+# local only
+solution.txt
+.env.*
+!.env.example
+.claude/
+.verify-*/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
