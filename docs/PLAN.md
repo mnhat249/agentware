@@ -1,6 +1,6 @@
 # Agentware AI News Digest — Master Plan
 
-> **Status:** draft, waiting for approval · **Updated:** 2026-11-29 · **Owner:** Opus (tech lead)
+> **Status:** draft, waiting for approval · **Updated:** 2026-11-30 · **Owner:** Opus (tech lead)
 > **Detailed plans:** one file per session in [`docs/sessions/`](sessions/).
 > **Evidence:** [`docs/reports/English AI news digest research.md`](reports/English%20AI%20news%20digest%20research.md) and [`docs/research_notes/`](research_notes/).
 > **Language:** everything is English — repo, app, summaries, glossary.
@@ -10,7 +10,7 @@
 
 ## 1. Product in one paragraph
 
-A free, single-user Windows background app that collects AI news on a schedule (GitHub, Hugging Face, Hacker News, AI lab blogs, Bluesky, any RSS feed), merges stories that are about the same thing, drops junk, ranks what matters, and writes a short English summary for each story with links taken from the original sources. It notifies the user about very hot stories, keeps 30 days of history, and leaves a trace of every run so a human can see what it fetched, decided and called.
+A free, single-user Windows background app that collects AI news on a schedule (GitHub, Hugging Face, Hacker News, AI lab blogs, Bluesky, any RSS feed), merges stories that are about the same thing, drops junk, ranks what matters, reads the real article behind each top story (Keenable, with a local fallback), and writes a short English summary for each story with links taken from the original sources. It notifies the user about very hot stories, keeps 30 days of history, and leaves a trace of every run so a human can see what it fetched, decided and called.
 
 ## 2. Goals and non-goals
 
@@ -76,12 +76,12 @@ A free, single-user Windows background app that collects AI news on a schedule (
 | Storage | SQLite WAL, single writer, `busy_timeout`, data in `%LOCALAPPDATA%\Agentware` | keep off OneDrive | S01 |
 | HTTP | `httpx` (20 s timeout, gzip, redirects, project User-Agent) + `feedparser`; ETag/Last-Modified cache; honour `Retry-After` | some hosts ignore conditional GET | S01, S02 |
 | Sources | verified URLs in `collectors/feeds.toml`; Reddit and X dropped; arXiv and Anthropic later | feeds drift — staleness + redirect checks | S02 |
-| Summaries | Gemini `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → Groq `openai/gpt-oss-20b` → `llama-3.1-8b-instant`; 10 items per batch; strict JSON; opaque IDs; no URLs | free limits unpublished; learn from 429s | S04 |
+| Summaries | Gemini `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → Groq `openai/gpt-oss-20b` → `llama-3.1-8b-instant`; 10 stories per batch, 5 when article text is included; strict JSON; opaque IDs; no URLs | free limits unpublished; learn from 429s | S04 |
 | Article text | **Keenable** `POST api.keenable.ai/v1/fetch` (up to 20 URLs per call, `max_chars` ~4,000, `max_age_hours` 24). Keyless `/v1/fetch/public` by default (free, 1,000 req/h, needs `X-Keenable-Title: Agentware`); optional `KEENABLE_API_KEY` (100,000 free requests/month, then $4 per 1,000 — app caps usage below the free allowance). Fallback: local `trafilatura` extraction, then feed text | page URLs are sent to Keenable; paywalled/blocked pages fall back | S04 |
 | Dedup | canonical URL → entity key → RapidFuzz title (≥ 90, 72 h window) → local embeddings (fastembed `bge-small-en-v1.5`, cosine ≈ 0.82) | thresholds are starting values to calibrate | S03 |
 | Ranking | per-source percentile of `log1p(metric)` × cross-source boost × importance blend ÷ `(age_h + 2)^1.5` | weights untested | S03 |
 | Notifications | token bucket 3/hour, 15/day, once per story, overflow summary toast | tune on real volume | S05 |
-| Secrets | `keyring` → Windows Credential Manager, backend set explicitly; env var only as dev fallback | ~1,280 chars per secret | S08 |
+| Secrets | `keyring` → Windows Credential Manager (`gemini`, `groq`, optional `keenable`), backend set explicitly; env var only as dev fallback (`.env`, never committed) | ~1,280 chars per secret | S08 |
 | Packaging | PyInstaller one-folder, `--windowed`, no UPX + plain `pip install -e .` path | SmartScreen / AV warnings on unsigned exe | S08 |
 | **UI toolkit** | **Not decided.** Chosen at the end of S06 from the Figma design (candidates: PySide6, pywebview) | — | S06 |
 
@@ -92,10 +92,10 @@ Each session is one Claude Code session driven by `/orchestrate` (see §7). ⏰ 
 | # | Session | Type | Depends on | Priority for freeze |
 |---|---|---|---|---|
 | [S01](sessions/S01-foundations.md) | Foundations | code, runs alone | — | **must** |
-| [S02](sessions/S02-collectors.md) | Collectors | code, 6 parallel tasks | S01 | **must** |
-| [S03](sessions/S03-pipeline.md) | Merge, filter, rank, retention | code, 4 parallel tasks | S01 | **must** |
-| [S04](sessions/S04-summaries.md) | Article text (Keenable) + English summaries | code, 4 parallel tasks | S01 | **must** |
-| [S05](sessions/S05-agent-loop.md) | Agent loop, safety, digest, Trap Pack | code | S02–S04 | **must** |
+| [S02](sessions/S02-collectors.md) | Collectors | code: 1 contract task, then 5 in parallel | S01 | **must** |
+| [S03](sessions/S03-pipeline.md) | Merge, filter, rank, retention | code: 4 in parallel, then 1 glue task | S01 | **must** |
+| [S04](sessions/S04-summaries.md) | Article text (Keenable) + English summaries | code: 1 wrapper task, 4 in parallel, then 1 glue task | S01 | **must** |
+| [S05](sessions/S05-agent-loop.md) | Agent loop, safety, digest, Trap Pack | code: 1 core task, then 4 in parallel | S02–S04 | **must** |
 | [S06](sessions/S06-ui-design-figma.md) | UI design in Figma + UI-agnostic app API + glossary data | design + code | S05 | should |
 | [S07](sessions/S07-ui-build.md) | UI build (scope set by S06) | code | S06 | should |
 | [S08](sessions/S08-desktop-packaging.md) | Tray, toasts, autostart, keys, packaging, docs, submission | code + docs + you | S05 (S07 optional) | **must** |
@@ -133,8 +133,9 @@ Every later session codes against these. Changing one needs a wave-0 task of its
 
 ## 9. Definition of done for the whole hackathon build
 
-- [ ] `pip install -e .` + `python -m agentware --once` on a clean Windows user account produces a ranked digest with at least 4 working sources.
+- [ ] `pip install -e .` + `python -m agentware run --once` on a clean Windows user account produces a ranked digest with at least 4 working sources.
 - [ ] With no API key: digest still produced, every story says why it has no summary.
+- [ ] With no Keenable key: article text still fetched through the keyless endpoint; with Keenable unreachable, summaries fall back to local extraction or feed text.
 - [ ] `traces/` holds at least one real unattended run, start to finish.
 - [ ] `tests/trap_pack/` holds the Trap Pack results with honest pass/fail notes.
 - [ ] Kill switch stops a run mid-way and cancels in-flight calls (shown in the demo).
@@ -147,7 +148,8 @@ Every later session codes against these. Changing one needs a wave-0 task of its
 - This plan and every session plan before dispatch.
 - Every merge into `main` and every `git push`.
 - The Figma design sign-off and the UI toolkit choice (S06).
-- Anything that sends data off this machine beyond fetching public feeds and calling the LLM APIs (e.g. phone push in S15).
+- Anything that sends data off this machine beyond fetching public feeds, calling the LLM APIs and sending public article URLs to Keenable (e.g. phone push in S15).
+- Adding or changing any API key (Gemini, Groq, Keenable) — you do it yourself; Claude never types or reads key values.
 - Demo video and submission.
 
 ## 11. Top risks

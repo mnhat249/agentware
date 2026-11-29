@@ -1,6 +1,6 @@
 # S05 — Agent loop, safety, digest, Trap Pack
 
-> **Slug:** `s05-agent-loop` · **Type:** code · **Runs:** 1 core task, then 3 in parallel · **Priority:** must · **Depends on:** S02, S03, S04
+> **Slug:** `s05-agent-loop` · **Type:** code · **Runs:** 1 core task, then 4 in parallel · **Priority:** must · **Depends on:** S02, S03, S04
 > Master plan: [`../PLAN.md`](../PLAN.md)
 
 ## Goal
@@ -71,7 +71,7 @@ Each step is wrapped so an exception in one step is recorded and the run continu
 | T04 | Trap Pack harness + results | sonnet | 2 | `tests/trap_pack/**` |
 | T05 | HTTP method allowlist guardrail | sonnet | 2 | `tools/http.py`, `tests/test_http_guard.py` |
 
-T01 runs first (it changes `cli.py`, shared with S01). T02–T05 then run in parallel.
+T01 runs first (it changes `cli.py`, shared with S01). T02–T05 (4 tasks) then run in parallel.
 
 ### Edge cases (each needs a test)
 - **T01:** run takes longer than the interval → next run waits; machine wakes from 8 h sleep → exactly one catch-up run; STOP file created mid-collect → status `killed`, remaining sources not called; two `serve` processes → second exits (real single-instance comes in S08).

@@ -4,7 +4,7 @@
 > Master plan: [`../PLAN.md`](../PLAN.md)
 
 ## Goal
-The repo has a working Python package, the shared contracts every later session codes against, a SQLite store, the single HTTP gateway, run traces, and a kill switch. `python -m agentware --once --dry-run` runs end to end with no sources and writes a trace.
+The repo has a working Python package, the shared contracts every later session codes against, a SQLite store, the single HTTP gateway, run traces, and a kill switch. `python -m agentware run --once --dry-run` runs end to end with no sources and writes a trace.
 
 ## Why it matters
 - **Engineering (15%)**: one clean architecture instead of six collectors each inventing their own HTTP and storage code.
@@ -76,7 +76,7 @@ A flag file `%LOCALAPPDATA%\Agentware\STOP` plus an in-process `threading.Event`
 T01 runs first (it owns the shared root files); T02 and T03 run in parallel after it.
 
 ### T01 — Project skeleton
-- `pyproject.toml`: package `agentware` under `src/`, Python ≥ 3.12, deps `httpx`, `feedparser`, `pydantic>=2`, `rapidfuzz`, `tomli-w`; dev deps `pytest`, `pytest-httpx` (or `respx`), `ruff`, `mypy`. Ruff + mypy + pytest config inside.
+- `pyproject.toml`: package `agentware` under `src/`, Python ≥ 3.12, deps `httpx`, `feedparser`, `pydantic>=2`, `rapidfuzz`, `tomli-w`, `google-genai` (S04), `trafilatura` (S04 fallback), `keyring` (S08); optional extras `embed = ["fastembed"]` (S03 layer 4) and `windows = ["windows-toasts"]` (S05/S08); dev deps `pytest`, `pytest-httpx` (or `respx`), `ruff`, `mypy`. Ruff + mypy + pytest config inside. All later sessions' dependencies are declared here so no later task has to edit `pyproject.toml` (a shared file); UI dependencies are added in S07 after the toolkit decision.
 - `paths.py`: `data_dir()` → `%LOCALAPPDATA%\Agentware` (override with `AGENTWARE_HOME` for tests), `traces_dir()` → `<repo>/traces` when run from source, otherwise data dir.
 - `config.py`: pydantic settings with defaults (interval 60 min, notification caps, retention 30 days); load/save `settings.toml`.
 - `cli.py`: `agentware run --once [--dry-run]`, `agentware status`, `agentware stop` (creates the STOP file), `agentware resume`.

@@ -1,6 +1,6 @@
 # S03 — Merge, filter, rank, retention
 
-> **Slug:** `s03-pipeline` · **Type:** code · **Runs:** 4 tasks in parallel · **Priority:** must · **Depends on:** S01
+> **Slug:** `s03-pipeline` · **Type:** code · **Runs:** 4 tasks in parallel, then 1 glue task · **Priority:** must · **Depends on:** S01
 > Master plan: [`../PLAN.md`](../PLAN.md)
 
 ## Goal

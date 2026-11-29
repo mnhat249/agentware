@@ -32,6 +32,37 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — Keenable completed in the master plan
+- **Models/agents:** Opus (main session)
+- **Done:** Keenable was already in `docs/PLAN.md` (feature map, architecture, decisions, session index, risks). Added it to the product paragraph, the Secrets decision, the overall Definition of done and the human approval gates. Keenable MCP for Claude Code is connected (user ran the setup; `claude mcp list` showed Connected).
+- **Files changed:** `docs/PLAN.md`, `progress.md`
+- **Tests run:** none (docs only).
+- **Open issues:** none from this entry — the 4 remaining inconsistencies were fixed in the same turn: batch size (10, or 5 with article text), run command (`python -m agentware run --once` everywhere), task counts in PLAN/S03/S05 headers, all dependencies declared in S01's `pyproject.toml`.
+- **Next:** start S01.
+
+### 2026-11-30 — Re-check the Keenable connection
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** re-checked after the user re-added Keenable.
+- **Files changed:** `progress.md`
+- **Tests run:** `claude mcp list` → `keenable` still "Needs authentication".
+- **Open issues:** key not accepted or not sent; options: test the key with a direct request, or switch to the keyless `/mcp-public` endpoint.
+- **Next:** user picks one.
+
+### 2026-11-30 — Check the Keenable setup
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** guided the user through the Keenable key and MCP setup; checked the MCP connection. `.env` was not read (access blocked by project settings).
+- **Files changed:** `progress.md`
+- **Tests run:** `claude mcp list` → CLI installed; `keenable` registered but "Needs authentication"; `.env` / key not verified.
+- **Open issues:** Keenable MCP header missing or key rejected — user to re-add it; leaked Key 1 should be revoked.
+- **Next:** user re-adds Keenable and re-checks; then S01 when the user is ready.
+
+### 2026-11-30 — Plan docs pushed
+- **Models/agents:** Opus (main session)
+- **Done:** committed and pushed `docs/` (master plan, 16 session files, research report + notes), `README.md`, `CLAUDE.md`, `progress.md` as `77ecbd2` on `main`. `.claude/`, `solution.txt`, `.env` not staged (checked).
+- **Tests run:** none (docs only); staged-path check → no sensitive paths.
+- **Open issues:** this entry itself is not committed yet; `.agentware.toml` pitch and the CLAUDE.md MCP line still need your decision.
+- **Next:** start S01 — `/orchestrate docs/sessions/S01-foundations.md`.
+
 ### 2026-11-30 — Keenable added to the plan
 - **Models/agents:** Opus (main session) + 1 web-fetch agent (read docs.keenable.ai)
 - **Done:** listed the free APIs/perks in the hackathon brief for the user; Keenable chosen. Plan updated: article text before summarizing now ships in S04 (new task T05: Keenable fetch, keyless `/v1/fetch/public` by default, optional key with 100,000 free requests/month, spend guard at 90,000, `trafilatura` and feed-text fallbacks, per-URL error handling); `PLAN.md` feature map, architecture (`enrich/`), decisions and risks; S01 `.env.example` gets `KEENABLE_API_KEY` (optional); S05 POST allowlist adds `api.keenable.ai`; S08 keyring + README + SAFETY mention Keenable; S09 rewritten (source-specific text + eval); S13 adds a Keenable search collector.
