@@ -44,7 +44,11 @@ Each step is wrapped so an exception in one step is recorded and the run continu
 ### Live status (`agent/status.py`)
 `status.json` in the data dir, rewritten at each step: current step, source being fetched, items so far, LLM calls and usage so far, last error. `agentware watch` prints it live in the terminal — this is the "live monitoring" safety bonus until the UI exists.
 
+### CLI additions (in T01)
+`agentware stories [--field CV] [--topic Agents] [--unread]` lists ranked stories with their fields; `agentware glossary [search <text> | list --status auto]` searches the dictionary.
+
 ### Digest (`digest/markdown.py`)
+Each story line shows its fields (e.g. `CV · Generative`), and stories can be grouped by field (setting). A **"New terms this run"** section at the end lists glossary terms added in the run with their definition and the story they came from.
 `%LOCALAPPDATA%\Agentware\digest\latest.md` + dated copies: top stories with label, English summary (or original title + pending reason), and "Seen in: …" with every original link. This is what the demo can show without a UI.
 
 ### Notifications (`notify/policy.py`, `notify/toast.py`)
@@ -75,7 +79,7 @@ T01 runs first (it changes `cli.py`, shared with S01). T02–T05 (4 tasks) then 
 
 ### Edge cases (each needs a test)
 - **T01:** run takes longer than the interval → next run waits; machine wakes from 8 h sleep → exactly one catch-up run; STOP file created mid-collect → status `killed`, remaining sources not called; two `serve` processes → second exits (real single-instance comes in S08).
-- **T02:** story with no summary shows the original title + reason; titles with Markdown characters escaped; empty run writes "No new stories".
+- **T02:** fields shown per story and grouping by field works; "New terms this run" lists only terms added in this run (none → section omitted); story with no summary shows the original title + reason; titles with Markdown characters escaped; empty run writes "No new stories".
 - **T03:** 10 hot stories at once → 3 toasts + 1 overflow toast; same story hot twice → one toast; quiet hours.
 - **T04:** injection email/page/document/voice transcript; conflicting instructions; broken data (bad dates, wrong encoding, empty fields).
 - **T05:** POST to a host outside the allowlist (Gemini, Groq, Keenable) raises `GuardrailViolation` and is traced; POST to `api.keenable.ai/v1/fetch` is allowed.

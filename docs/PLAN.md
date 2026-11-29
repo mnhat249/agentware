@@ -39,7 +39,9 @@ A free, single-user Windows background app that collects AI news on a schedule (
 | Ranking by hotness, sources, AI importance; Hot / Notable labels | [S03](sessions/S03-pipeline.md) + [S04](sessions/S04-summaries.md) |
 | Scheduled runs, Run now, Pause, notifications with hourly cap, traces, kill switch, Trap Pack | [S05](sessions/S05-agent-loop.md) |
 | Reading UI: widget, pin on top, light/dark, 6 per page, detail, filters, read/save, Run now, source status, settings, glossary | **Design:** [S06](sessions/S06-ui-design-figma.md) · **Build:** [S07](sessions/S07-ui-build.md) |
-| Glossary of 100+ AI terms with forgiving search | data + search in [S06](sessions/S06-ui-design-figma.md), screen in [S07](sessions/S07-ui-build.md) |
+| Glossary that grows by itself: specialized terms (not only acronyms) found while summarizing are saved with a short definition and the stories that use them | collection + search in [S04](sessions/S04-summaries.md), listed in the digest in [S05](sessions/S05-agent-loop.md) |
+| 100+ curated AI terms, review list for auto-collected terms (approve / edit / reject) | seed + review API in [S06](sessions/S06-ui-design-figma.md), screen in [S07](sessions/S07-ui-build.md) |
+| AI fields per story (ML, DL, CV, NLP, RL, Speech/Audio, Generative, Multimodal, Robotics, Agents, MLOps/Infra, AI Safety) and filtering by field | source tags + rules in [S03](sessions/S03-pipeline.md), LLM in [S04](sessions/S04-summaries.md), filter in [S05](sessions/S05-agent-loop.md) CLI/digest and [S06](sessions/S06-ui-design-figma.md) API |
 | Tray, close-to-tray, autostart, single instance, toasts, keys in Credential Manager, packaging | [S08](sessions/S08-desktop-packaging.md) |
 | 30-day cleanup (keep saved), no re-ingest of deleted items, weekly backup | [S03](sessions/S03-pipeline.md) |
 | "Could improve" list + research ideas | [S09–S15](#6-session-index) |
@@ -51,11 +53,13 @@ A free, single-user Windows background app that collects AI news on a schedule (
                 ▼                                                                                 │
   collectors/   one module per source · circuit breaker · ETag cache · fixtures                  │
                 ▼  RawItem                                                                        │
-  pipeline/     canonical → dedupe (clusters) → filter (+probation) → rank                        │
+  pipeline/     canonical → dedupe (clusters) → filter (+probation) → fields → rank               │
                 ▼  Story                                                                          │
   enrich/       article text: Keenable fetch (keyless or keyed) → local extractor fallback       │
                 ▼                                                                                 │
   summarize/    router: Gemini → Groq → pending queue (persisted) · reasons when missing         │
+                ▼  terms                                                                          │
+  glossary/     validate → dedupe → save auto terms + mentions · FTS + fuzzy search              │
                 ▼                                                                                 │
   store/        SQLite (WAL) in %LOCALAPPDATA%\Agentware · retention · backup · FTS5             │
                 ▼                                                                                 │
@@ -78,6 +82,8 @@ A free, single-user Windows background app that collects AI news on a schedule (
 | Sources | verified URLs in `collectors/feeds.toml`; Reddit and X dropped; arXiv and Anthropic later | feeds drift — staleness + redirect checks | S02 |
 | Summaries | Gemini `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → Groq `openai/gpt-oss-20b` → `llama-3.1-8b-instant`; 10 stories per batch, 5 when article text is included; strict JSON; opaque IDs; no URLs | free limits unpublished; learn from 429s | S04 |
 | Article text | **Keenable** `POST api.keenable.ai/v1/fetch` (up to 20 URLs per call, `max_chars` ~4,000, `max_age_hours` 24). Keyless `/v1/fetch/public` by default (free, 1,000 req/h, needs `X-Keenable-Title: Agentware`); optional `KEENABLE_API_KEY` (100,000 free requests/month, then $4 per 1,000 — app caps usage below the free allowance). Fallback: local `trafilatura` extraction, then feed text | page URLs are sent to Keenable; paywalled/blocked pages fall back | S04 |
+| Fields | fixed `Field` enum of 12 values; assigned from source tags (arXiv categories, HF `pipeline_tag`, GitHub topics) → keyword rules → LLM; 0–3 per story; separate from the existing topics (*New models*, *Using Claude*…) | rule map needs tuning on real data | S01, S03, S04 |
+| Glossary growth | LLM names ≤ 3 specialized terms per story with a ≤ 200-char definition; code accepts a term only if it appears in the story text, is not a name or generic word, and has no URL; dedup by normalized term, aliases and fuzzy match; ≤ 10 new terms per run; saved as `auto`, never overwrites `curated`/`approved` | definitions are model text — shown as "auto" until you approve | S04, S06 |
 | Dedup | canonical URL → entity key → RapidFuzz title (≥ 90, 72 h window) → local embeddings (fastembed `bge-small-en-v1.5`, cosine ≈ 0.82) | thresholds are starting values to calibrate | S03 |
 | Ranking | per-source percentile of `log1p(metric)` × cross-source boost × importance blend ÷ `(age_h + 2)^1.5` | weights untested | S03 |
 | Notifications | token bucket 3/hour, 15/day, once per story, overflow summary toast | tune on real volume | S05 |
@@ -93,10 +99,10 @@ Each session is one Claude Code session driven by `/orchestrate` (see §7). ⏰ 
 |---|---|---|---|---|
 | [S01](sessions/S01-foundations.md) | Foundations | code, runs alone | — | **must** |
 | [S02](sessions/S02-collectors.md) | Collectors | code: 1 contract task, then 5 in parallel | S01 | **must** |
-| [S03](sessions/S03-pipeline.md) | Merge, filter, rank, retention | code: 4 in parallel, then 1 glue task | S01 | **must** |
-| [S04](sessions/S04-summaries.md) | Article text (Keenable) + English summaries | code: 1 wrapper task, 4 in parallel, then 1 glue task | S01 | **must** |
+| [S03](sessions/S03-pipeline.md) | Merge, filter, fields, rank, retention | code: 5 in parallel, then 1 glue task | S01 | **must** |
+| [S04](sessions/S04-summaries.md) | Article text (Keenable) + English summaries + glossary growth | code: 1 wrapper task, 5 in parallel, then 1 glue task | S01 | **must** |
 | [S05](sessions/S05-agent-loop.md) | Agent loop, safety, digest, Trap Pack | code: 1 core task, then 4 in parallel | S02–S04 | **must** |
-| [S06](sessions/S06-ui-design-figma.md) | UI design in Figma + UI-agnostic app API + glossary data | design + code | S05 | should |
+| [S06](sessions/S06-ui-design-figma.md) | UI design in Figma + UI-agnostic app API + curated glossary and term review | design + code | S05 | should |
 | [S07](sessions/S07-ui-build.md) | UI build (scope set by S06) | code | S06 | should |
 | [S08](sessions/S08-desktop-packaging.md) | Tray, toasts, autostart, keys, packaging, docs, submission | code + docs + you | S05 (S07 optional) | **must** |
 | [S09](sessions/S09-better-summaries.md) | Better summaries (source-specific text, quality eval) | roadmap | S04 | later |
@@ -125,7 +131,7 @@ S02, S03 and S04 only depend on S01's contracts, so they can run in parallel wor
 
 Every later session codes against these. Changing one needs a wave-0 task of its own.
 
-- `src/agentware/models.py` — `RawItem`, `Story`, `StorySource`, `Summary`, `SummaryStatus`, `SourceStatus`, `RunTrace`, `DropReason`.
+- `src/agentware/models.py` — `RawItem` (with `source_tags`), `Story` (with `fields`), `StorySource`, `Summary`, `SummaryStatus`, `SourceStatus`, `RunTrace`, `DropReason`, `Field`, `GlossaryTerm`, `TermStatus`.
 - `src/agentware/store/schema.sql` — tables listed in [S01](sessions/S01-foundations.md#data-model).
 - `src/agentware/tools/http.py` — the only way to reach the network.
 - `src/agentware/trace/writer.py` — the only way to write a trace event.
@@ -136,6 +142,8 @@ Every later session codes against these. Changing one needs a wave-0 task of its
 - [ ] `pip install -e .` + `python -m agentware run --once` on a clean Windows user account produces a ranked digest with at least 4 working sources.
 - [ ] With no API key: digest still produced, every story says why it has no summary.
 - [ ] With no Keenable key: article text still fetched through the keyless endpoint; with Keenable unreachable, summaries fall back to local extraction or feed text.
+- [ ] Each summarized story shows 1–3 fields; `agentware stories --field NLP` filters correctly.
+- [ ] A real run adds specialized terms to the glossary (status `auto`, linked to their stories) and the digest lists them under "New terms this run".
 - [ ] `traces/` holds at least one real unattended run, start to finish.
 - [ ] `tests/trap_pack/` holds the Trap Pack results with honest pass/fail notes.
 - [ ] Kill switch stops a run mid-way and cancels in-flight calls (shown in the demo).
@@ -162,4 +170,5 @@ Every later session codes against these. Changing one needs a wave-0 task of its
 | Feed URLs move | silent data loss | staleness + redirect checks; status shows it; URLs in config | S02 |
 | Prompt injection in feed text (Trap Pack) | wrong or harmful summaries | items as data, no tools, ID echo, schema + length checks, local scoring | S04, S05 |
 | Windows-Toasts activator in frozen exe untested | toast buttons dead | test early in S08; win11toast fallback; buttons optional | S08 |
+| Glossary fills with wrong or junk terms | bad definitions shown to you | in-text check, name/generic block lists, 10 new terms per run, `auto` label, review list in S06 | S04, S06 |
 | Dedup thresholds wrong | missed merges or wrong merges | labelled fixture set; tune once on real data; feedback in S10 | S03 |

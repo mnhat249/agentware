@@ -58,7 +58,7 @@ All URLs and handle lists live in `collectors/feeds.toml` so moved feeds are a c
 | T05 | Bluesky author feeds | sonnet | 1 | `collectors/bluesky.py`, `tests/collectors/test_bluesky.py`, `tests/fixtures/bluesky/**` |
 
 ### Common requirements for T01–T05
-- Use `ctx.http.get(...)` only. Map each response to `RawItem` with `external_id`, `url` (original link), `title`, `text` (≤ 2,000 chars), `author`, `published_at` (UTC), `metric_name`, `metric_value`.
+- Use `ctx.http.get(...)` only. Map each response to `RawItem` with `external_id`, `url` (original link), `title`, `text` (≤ 2,000 chars), `author`, `published_at` (UTC), `metric_name`, `metric_value`, `source_tags` (GitHub `topics`; HF model `pipeline_tag` and `tags`; arXiv categories when present, e.g. `cs.CV`; feed `category` elements). Tags are copied as-is; mapping to fields happens in S03.
 - Record one real response per endpoint as a fixture (scrubbed of anything personal) and test against it.
 - Emit one `tool_call` trace event per request and one `decision` event per skipped item with the reason.
 - Never raise for one bad item; skip it with a trace event.

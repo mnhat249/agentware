@@ -42,7 +42,7 @@ traces/.gitkeep
 | `sources` | `id`, `kind`, `name`, `enabled`, `interval_min`, `state` (`ok/paused/error`), `fail_count`, `paused_until`, `last_ok_at`, `last_error` | registry + health |
 | `http_cache` | `url`, `etag`, `last_modified`, `fetched_at` | conditional GET |
 | `raw_items` | `id`, `source_id`, `external_id`, `url`, `canonical_url`, `entity_key`, `title`, `text`, `author`, `published_at`, `metric_name`, `metric_value`, `fetched_at`, `drop_reason`, `probation_until` | everything fetched |
-| `stories` | `id`, `title`, `first_seen_at`, `last_seen_at`, `score`, `label` (`hot/notable/none`), `importance`, `topics` (JSON) | one per real-world event |
+| `stories` | `id`, `title`, `first_seen_at`, `last_seen_at`, `score`, `label` (`hot/notable/none`), `importance`, `topics` (JSON), `fields` (JSON, subset of the `Field` enum), `fields_source` (`source_tags/rules/llm`) | one per real-world event |
 | `story_items` | `story_id`, `raw_item_id` | cluster membership |
 | `story_sources` | `story_id`, `source_id`, `url`, `first_seen_at` | "seen in X, Y, Z" |
 | `summaries` | `story_id`, `status` (`done/pending/failed`), `reason`, `title_en`, `intro`, `whats_new`, `what_for`, `model`, `created_at` | English summary |
@@ -52,7 +52,8 @@ traces/.gitkeep
 | `llm_usage` | `provider`, `model`, `day_pt`, `requests`, `tokens`, `exhausted_until` | quota tracking |
 | `runs` | `id`, `started_at`, `finished_at`, `status`, `trace_file`, `counts` (JSON) | run history |
 | `settings` | `key`, `value` | user settings |
-| `glossary` + `glossary_fts` | `term`, `expansion`, `explanation`, `aliases` | filled in S06 |
+| `glossary` + `glossary_fts` | `id`, `term`, `norm_term` (casefolded, unique), `expansion` (nullable — most terms are not acronyms), `explanation`, `aliases` (JSON), `fields` (JSON), `status` (`curated/auto/approved/rejected`), `first_story_id`, `mention_count`, `created_at`, `updated_at` | specialized-term dictionary; auto terms added by S04, curated seed in S06 |
+| `glossary_mentions` | `term_id`, `story_id`, `seen_at` | which stories use a term |
 
 Schema version lives in `PRAGMA user_version`; `migrations.py` applies numbered steps.
 
@@ -87,6 +88,9 @@ T01 runs first (it owns the shared root files); T02 and T03 run in parallel afte
 
 ### T02 — Models + store
 - Pydantic models from PLAN §8 with strict types; `DropReason` enum (`ad`, `course`, `giveaway`, `off_topic`, `low_popularity`, `duplicate`, `tombstoned`, `stale`).
+- `Field` enum — the fixed list of AI fields used for filtering stories and glossary terms: `ML`, `DL`, `CV`, `NLP`, `RL`, `Speech/Audio`, `Generative`, `Multimodal`, `Robotics`, `Agents`, `MLOps/Infra`, `AI Safety`. Extending it is a numbered change in `models.py` only.
+- `RawItem.source_tags: list[str]` — raw labels from the source (arXiv categories, HF `pipeline_tag`, GitHub topics) used by S03 to assign fields without an LLM call.
+- `GlossaryTerm` model + `TermStatus` enum (`curated`, `auto`, `approved`, `rejected`).
 - `db.py`: connect with WAL, `busy_timeout=5000`, foreign keys on; single writer helper.
 - `schema.sql` with every table above + indexes on `canonical_url`, `entity_key`, `stories.score`, `story_sources.story_id`.
 - `repo.py`: typed functions only (no raw SQL outside `store/`): `upsert_raw_item`, `get_story_by_key`, `attach_item_to_story`, `set_summary`, `mark_read`, `toggle_saved`, `record_source_result`, `add_tombstone`, `is_tombstoned`, `start_run`, `finish_run`.

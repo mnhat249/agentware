@@ -32,6 +32,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — Self-growing glossary and AI fields added to the plan
+- **Models/agents:** Opus (main session)
+- **Done:** two new requirements from the user. (1) Specialized terms (not only acronyms) found while summarizing are saved to the glossary: LLM proposes ≤ 3 terms per story with a ≤ 200-char definition; code checks the term appears in the story text, is not a name or generic word, has no URL; dedup by normalized term/aliases/fuzzy; ≤ 10 new terms per run; stored as `auto` with mentions; never overwrites curated/approved. Collection + search moved into S04 (new T06); digest lists "New terms this run" (S05); curated seed + approve/edit/reject API in S06. (2) AI fields per story (ML, DL, CV, NLP, RL, Speech/Audio, Generative, Multimodal, Robotics, Agents, MLOps/Infra, AI Safety): `Field` enum + `source_tags` in S01, source tags collected in S02, source-tag map + keyword rules in S03 (new T06), LLM fields in S04, CLI/digest filter in S05, API/Figma filter in S06.
+- **Files changed:** `docs/PLAN.md`, `docs/sessions/README.md`, `S01`–`S06` session files, `progress.md`
+- **Tests run:** link check (below).
+- **Open issues:** field rule map and term filters need tuning on real data.
+- **Next:** start S01.
+
 ### 2026-11-30 — Keenable completed in the master plan
 - **Models/agents:** Opus (main session)
 - **Done:** Keenable was already in `docs/PLAN.md` (feature map, architecture, decisions, session index, risks). Added it to the product paragraph, the Secrets decision, the overall Definition of done and the human approval gates. Keenable MCP for Claude Code is connected (user ran the setup; `claude mcp list` showed Connected).

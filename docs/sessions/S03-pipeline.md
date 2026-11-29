@@ -1,6 +1,6 @@
 # S03 — Merge, filter, rank, retention
 
-> **Slug:** `s03-pipeline` · **Type:** code · **Runs:** 4 tasks in parallel, then 1 glue task · **Priority:** must · **Depends on:** S01
+> **Slug:** `s03-pipeline` · **Type:** code · **Runs:** 5 tasks in parallel, then 1 glue task · **Priority:** must · **Depends on:** S01
 > Master plan: [`../PLAN.md`](../PLAN.md)
 
 ## Goal
@@ -21,7 +21,14 @@ S01 merged. Does not need S02 code (works on `RawItem` fixtures).
 ## Design
 
 ### Order inside one run
-`canonicalize → tombstone check → junk rules → dedupe/cluster → popularity gate (probation) → rank`
+`canonicalize → tombstone check → junk rules → dedupe/cluster → popularity gate (probation) → assign fields → rank`
+
+### Fields (ML, DL, CV, NLP, …) without an LLM call
+Every story gets 0–3 values from the `Field` enum (S01), from the cheapest signal first:
+1. **Source tags** (`pipeline/fields_map.toml`): arXiv `cs.CV`→CV, `cs.CL`→NLP, `cs.LG`/`stat.ML`→ML, `cs.RO`→Robotics, `cs.SD`/`eess.AS`→Speech/Audio, `cs.AI`→ML; HF `pipeline_tag` `text-generation`/`translation`/`summarization`→NLP, `image-classification`/`object-detection`/`image-segmentation`→CV, `text-to-image`/`text-to-video`→Generative, `automatic-speech-recognition`/`text-to-speech`→Speech/Audio, `image-text-to-text`/`visual-question-answering`→Multimodal, `reinforcement-learning`→RL, `robotics`→Robotics; GitHub topics `computer-vision`, `nlp`, `llm`, `reinforcement-learning`, `mlops`, `ai-agents`, …
+2. **Keyword rules** on title + text (word boundaries): e.g. "diffusion", "text-to-video" → Generative; "segmentation", "object detection" → CV; "tokenizer", "LLM", "language model" → NLP; "RLHF", "policy gradient" → RL; "jailbreak", "alignment", "red teaming" → AI Safety; "inference server", "quantization", "GPU cluster" → MLOps/Infra.
+3. **LLM** (S04) fills in or corrects fields for stories it summarizes; S04's answer wins over rules, never over source tags.
+A story's fields are the union over its clustered items (capped at 3, most specific first). `stories.fields_source` records which layer decided.
 
 ### Dedup layers (stop at the first match)
 1. **Canonical URL** — lowercase host, drop `www.`, strip `utm_*`, `ref`, `fbclid`, `gclid`, `si`, trailing slash, fragments; resolve `t.co` / `bsky.app` redirects once and cache.
@@ -71,13 +78,15 @@ Weights live in `config.py`. A no-decay score is kept for the weekly digest (S14
 | T02 | Incremental clustering + `story_sources` | opus | 1 | `pipeline/dedupe.py`, `pipeline/embed.py`, `tests/pipeline/test_dedupe.py`, `tests/fixtures/pipeline/clusters.json` |
 | T03 | Junk rules + allowlist + gates + probation | sonnet | 1 | `pipeline/filter.py`, `pipeline/rules/**`, `tests/pipeline/test_filter.py` |
 | T04 | Ranking + labels + retention + backup | sonnet | 1 | `pipeline/rank.py`, `store/retention.py`, `tests/pipeline/test_rank.py`, `tests/test_retention.py` |
-| T05 | `pipeline/run.py` gluing the steps in order | sonnet | 2 | `pipeline/__init__.py`, `pipeline/run.py`, `tests/pipeline/test_run.py` |
+| T06 | Field assignment: source-tag map + keyword rules | sonnet | 1 | `pipeline/fields.py`, `pipeline/fields_map.toml`, `tests/pipeline/test_fields.py` |
+| T05 | `pipeline/run.py` gluing the steps in order (calls `fields.assign` before ranking) | sonnet | 2 | `pipeline/__init__.py`, `pipeline/run.py`, `tests/pipeline/test_run.py` |
 
 T02 imports T01's functions only through their signatures agreed in the T01/T02 prompts (`canonical_url(url) -> str`, `entity_key(item) -> str | None`).
 
 ### Edge cases (each needs a test)
 - **T01:** arXiv `abs/2501.01234v3` and `pdf/2501.01234` → same key; GitHub URLs with `/tree/main` or `.git`; HF `papers/<id>` ↔ arXiv id; IDN hosts; URL with only tracking params.
 - **T02:** two different repos with near-identical titles ("awesome-llm") must **not** merge (key beats title); same story posted 4 days apart stays separate (window); a cluster's display title is taken from the highest-authority source (lab blog > HF > GitHub > HN > Bluesky).
+- **T06:** arXiv paper tagged `cs.CV` + `cs.LG` → CV and ML; HF model `text-to-image` → Generative; HN story "New segmentation model beats SAM" → CV by keyword; "Pipeline" in a data-engineering title does not trigger anything; story with 5 matches capped at 3; no match → empty list (S04 may fill it).
 - **T03:** "Free course on LLMs" dropped as `course`; "We're hiring ML engineers" dropped as `hiring`; a real paper titled "A course of …" not dropped (word-boundary rules); off-topic HN story dropped as `off_topic`; item promoted after probation.
 - **T04:** brand-new story with 1 source vs 1-day-old story in 4 sources — ordering matches the formula; saved story older than 30 days survives cleanup; deleted story re-fetched is dropped as `tombstoned`; backup when the target file exists.
 

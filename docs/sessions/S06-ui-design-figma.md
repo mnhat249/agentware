@@ -25,12 +25,12 @@ S05 merged (stories, summaries, sources and settings exist in the store).
 | Area | Must show |
 |---|---|
 | Story list | 6 stories per page, label (Hot / Notable), metric, age, number of sources, read/unread, saved, summary-pending state with reason |
-| Filters | All / Unread / Saved; by source; by topic (*New models*, *Using Claude*, *Image/video AI*, *Agents*, custom topics) |
+| Filters | All / Unread / Saved; by source; by topic (*New models*, *Using Claude*, *Image/video AI*, *Agents*, custom topics); **by field** (ML, DL, CV, NLP, RL, Speech/Audio, Generative, Multimodal, Robotics, Agents, MLOps/Infra, AI Safety) |
 | Story detail | English title, original title, intro, *What's new*, *What it's for*, every source with its own link, read/save actions, glossary terms clickable |
 | Actions | *Run now* with running state; pin on top; close to tray |
 | Source status | each source: state (working / paused / error), last success, item count, readable error |
 | Settings | toggle each source, interval, notification threshold and hourly cap, quiet hours, autostart, API key status (set / missing / rejected — never the key) |
-| Glossary | search box, results, term detail; reached from a term in a story |
+| Glossary | search box, results, term detail (definition, fields, stories that use it); filter by field; reached from a term in a story; **review list of new auto-collected terms** with approve / edit / reject; badge for terms new this week |
 | System states | first run with no keys, no stories yet, offline, all AI quota used, run in progress, kill switch active |
 | Themes | light and dark variants of every screen (follows Windows) |
 | Window sizes | the compact floating size and a larger resizable size |
@@ -50,20 +50,21 @@ Opus compares the signed-off design against the candidates, using the stack rese
 
 | ID | Task | Model | Wave | Owns |
 |---|---|---|---|---|
-| T01 | App service API: `list_stories(filter, page, page_size=6)`, `get_story(id)`, `mark_read`, `mark_unread`, `toggle_saved`, `run_now`, `pause`, `resume`, `source_statuses`, `get_settings`/`update_settings` (validated), `usage_today`, `app_state` (first-run, offline, quota, running, killed) | sonnet | 1 | `app/**`, `tests/app/**` |
-| T02 | Glossary: 100+ AI terms in plain English (`glossary/terms.toml`: term, expansion, one-to-three-sentence explanation, aliases), loader into `glossary` + FTS5 (`unicode61 remove_diacritics 2`) + trigram/RapidFuzz typo fallback; `find_terms_in_text(text)` for clickable terms | sonnet | 1 | `glossary/**`, `tests/test_glossary.py` |
+| T01 | App service API: `list_stories(filter, page, page_size=6)` where filter covers read state, source, topic and **field**, `get_story(id)`, `mark_read`, `mark_unread`, `toggle_saved`, `run_now`, `pause`, `resume`, `source_statuses`, `get_settings`/`update_settings` (validated), `usage_today`, `app_state` (first-run, offline, quota, running, killed) | sonnet | 1 | `app/**`, `tests/app/**` |
+| T02 | Curated glossary seed + review API: 100+ AI terms in plain English (`glossary/terms.toml`: term, optional expansion, one-to-three-sentence explanation, aliases, fields) loaded as `curated` through S04's `glossary.store`; API `list_terms(status, field)`, `approve_term`, `edit_term`, `reject_term` (rejected terms are remembered so they are not re-added) | sonnet | 1 | `glossary/terms.toml`, `glossary/seed.py`, `app/glossary_api.py`, `tests/test_glossary_seed.py`, `tests/app/test_glossary_api.py` |
 | T03 | Custom topics: user-defined topics as keyword rules applied to stories, exposed through the API | sonnet | 1 | `topics/**`, `tests/test_topics.py` |
 
 ### Edge cases
 - **T01:** page beyond the end returns the last page; filters combined (Unread + source + topic); settings update with an invalid interval is rejected with a message; `run_now` while running returns `already_running`.
-- **T02:** search "lora", "LoRA", "low rank" all find LoRA; one-letter typo ("mixtrue of experts") still finds MoE; terms inside words are not matched ("rag" in "fragment").
+- **T02:** seeding twice creates no duplicates; a seed term that already exists as `auto` is upgraded to `curated` (definition replaced, mentions kept); a rejected auto term is not re-added by the next run; edit keeps the term's mentions; search "lora", "LoRA", "low rank" all find LoRA.
 - **T03:** topic with no keywords rejected; story matching several topics.
 
 ## Definition of done
 - [ ] Figma design covers every row of the requirements table, in light and dark; `docs/ui/DESIGN_REVIEW.md` has no open items.
 - [ ] `docs/ui/DESIGN.md` and `docs/ui/DECISION.md` committed; you approved both.
 - [ ] `RC all` passes on `main`; API covered by tests on a seeded DB.
-- [ ] Glossary has ≥ 100 terms; `pytest -q tests/test_glossary.py` passes.
+- [ ] Glossary has ≥ 100 curated terms plus the auto terms collected since S04; `pytest -q tests/test_glossary_seed.py tests/app/test_glossary_api.py` passes.
+- [ ] `list_stories` filters by field; tested with a seeded DB.
 - [ ] `docs/sessions/S07-ui-build.md` updated with concrete tasks from the design.
 
 ## Demo checkpoint

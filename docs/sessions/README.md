@@ -31,8 +31,8 @@ One file per Claude Code session. The master plan is [`../PLAN.md`](../PLAN.md).
 |---|---|---|
 | S01 | [Foundations](S01-foundations.md) | not started |
 | S02 | [Collectors](S02-collectors.md) | not started |
-| S03 | [Merge, filter, rank, retention](S03-pipeline.md) | not started |
-| S04 | [Article text (Keenable) + English summaries](S04-summaries.md) | not started |
+| S03 | [Merge, filter, fields, rank, retention](S03-pipeline.md) | not started |
+| S04 | [Article text (Keenable) + English summaries + glossary growth](S04-summaries.md) | not started |
 | S05 | [Agent loop, safety, digest, Trap Pack](S05-agent-loop.md) | not started |
 | S06 | [UI design in Figma + app API](S06-ui-design-figma.md) | not started |
 | S07 | [UI build](S07-ui-build.md) | blocked by S06 |
