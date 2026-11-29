@@ -10,7 +10,9 @@
 | Collect (RSS/arXiv/HN/GitHub) | ⏳ not started | |
 | Dedupe | ⏳ not started | |
 | Junk filter | ⏳ not started | |
-| Vietnamese summary | ⏳ not started | |
+| English summary | ⏳ not started | |
+| Build plan (master + 15 session files) | 🟡 draft, waiting for approval | `docs/PLAN.md`, `docs/sessions/` |
+| UI design in Figma | ⏳ not started | S06 — toolkit decided after design |
 | Deliver + scheduler/tray | ⏳ not started | |
 | Trace + audit + kill switch + monitoring | ⏳ not started | Safety bonus |
 | Trap Pack results in `tests/` | ⏳ not started | |
@@ -29,6 +31,30 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 — Keenable added to the plan
+- **Models/agents:** Opus (main session) + 1 web-fetch agent (read docs.keenable.ai)
+- **Done:** listed the free APIs/perks in the hackathon brief for the user; Keenable chosen. Plan updated: article text before summarizing now ships in S04 (new task T05: Keenable fetch, keyless `/v1/fetch/public` by default, optional key with 100,000 free requests/month, spend guard at 90,000, `trafilatura` and feed-text fallbacks, per-URL error handling); `PLAN.md` feature map, architecture (`enrich/`), decisions and risks; S01 `.env.example` gets `KEENABLE_API_KEY` (optional); S05 POST allowlist adds `api.keenable.ai`; S08 keyring + README + SAFETY mention Keenable; S09 rewritten (source-specific text + eval); S13 adds a Keenable search collector.
+- **Files changed:** `docs/PLAN.md`, `docs/sessions/README.md`, `S01`, `S04`, `S05`, `S08`, `S09`, `S13` session files, `progress.md`
+- **Tests run:** link check over `docs/**/*.md` → 64 links, 0 broken; grep for key-like strings in docs → none.
+- **Open issues:** the user's Keenable key was visible in a screenshot in chat — user advised to rotate it; CLAUDE.md MCP rule not updated (edit blocked by the permission system — user decides); `.agentware.toml` pitch still says Vietnamese; nothing committed or pushed.
+- **Next:** user reviews → commit + push docs → S01.
+
+### 2026-11-29 — Detailed plan split into session files; UI moved to Figma
+- **Models/agents:** Opus (main session)
+- **Done:** rewrote `docs/PLAN.md` as the master plan (goals, feature→session map, architecture, decisions, session index, shared contracts, overall DoD, gates, risks). Added `docs/sessions/README.md` + one detailed file per session: S01–S08 for the hackathon build (tasks with model, wave, owns, edge cases, verify commands, DoD, demo checkpoint, gates) and S09–S15 for the roadmap. UI is now designed in Figma first (S06); toolkit not decided until the design is signed off; S07 is a frame filled from the design. Removed the HTML widget mock (`docs/preview/`) because it implied a UI design.
+- **Files changed:** `docs/PLAN.md`, `docs/sessions/*.md` (16 files), removed `docs/preview/index.html`, `progress.md`
+- **Tests run:** link check over `docs/**/*.md` → 63 relative links, 0 broken.
+- **Open issues:** `.agentware.toml` pitch still says Vietnamese (edit blocked by project settings); the earlier preview artifact link still exists online (private); nothing committed or pushed.
+- **Next:** you review → commit + push docs → start S01 with `/orchestrate docs/sessions/S01-foundations.md`.
+
+### 2026-11-29 — Research + session plan + preview for the AI news app
+- **Models/agents:** Opus (coordinator, plan, preview) + 4 research agents + 1 report-writer agent
+- **Done:** app switched to English output everywhere (README, CLAUDE.md, task template). Research notes on sources, free LLM tiers, Windows stack, and pipeline/prior art in `docs/research_notes/English AI news digest research/`; report in `docs/reports/English AI news digest research.md`; build plan with 7 hackathon sessions + 7 roadmap sessions in `docs/PLAN.md`; clickable widget + plan preview in `docs/preview/index.html` (also published as a private artifact).
+- **Files changed:** `README.md`, `CLAUDE.md`, `progress.md`, `docs/**`
+- **Tests run:** none (docs only). Preview not screenshot-tested.
+- **Open issues:** UI toolkit decision (pywebview proposed vs PySide6 in the report); `.agentware.toml` pitch still says Vietnamese (edit blocked by project settings); nothing committed or pushed — waiting for the user to review the preview.
+- **Next:** user approves → commit + push docs → Session 1 (`/orchestrate` Foundations).
 
 ### 2026-11-29 — Translate every file to English and push
 - **Models/agents:** Opus (main session)

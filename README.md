@@ -1,6 +1,6 @@
-# Agentware – AI News Digest (Vietnamese)
+# Agentware – AI News Digest
 
-A Windows background agent that collects AI news from many sources, merges duplicate stories, drops junk, and writes a short summary in **Vietnamese**. Built for one user, at zero cost.
+A Windows background agent that collects AI news from many sources, merges duplicate stories, drops junk, and writes a short **English** summary of each story. Built for one user, at zero cost.
 
 > Agentware 2026 hackathon submission. Track: Research & Study.
 
@@ -10,7 +10,7 @@ A Windows background agent that collects AI news from many sources, merges dupli
 2. **Collect**: pulls new items from configured sources (RSS feeds, blogs, arXiv, Hacker News, GitHub releases…).
 3. **Deduplicate**: groups items that cover the same story into one cluster.
 4. **Filter junk**: removes ads, clickbait, off-topic and low-quality items.
-5. **Summarize**: writes a Vietnamese digest with links to the original sources.
+5. **Summarize**: writes an English digest with links to the original sources.
 6. **Deliver**: saves the digest locally and notifies the user.
 
 Every run writes a trace to `traces/`: what it fetched, what it merged or dropped and why, which tools it called, and what came back.

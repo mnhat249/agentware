@@ -3,7 +3,7 @@
 > Claude reads this file at the start of every session. When Claude gets something wrong, do not just fix the result: add one line to §10 so it does not happen again.
 
 ## 1. Product goal
-- **Agentware – AI News Digest (Vietnamese)**: a Windows background agent that collects AI news from many sources (RSS, blogs, arXiv, Hacker News, GitHub releases), merges duplicate stories, drops junk, writes a short digest **in Vietnamese** with links to the sources, saves it locally and notifies the user.
+- **Agentware – AI News Digest**: a Windows background agent that collects AI news from many sources (RSS, blogs, arXiv, Hacker News, GitHub releases), merges duplicate stories, drops junk, writes a short digest **in English** with links to the sources, saves it locally and notifies the user.
 - Hackathon **Agentware 2026**, track **Research & Study**. **Code freeze: 2026-11-30 18:00 UTC** (01:00 on Dec 1, Vietnam time). All code must be written inside the 72-hour window (from Nov 27, 18:00 UTC).
 - Zero cost: public sources only, free-tier or local models.
 - Scoring: Autonomy 30% · Usefulness 25% · Reliability 20% · Engineering 15% · Demo 10% · Safety bonus +4 (guardrails in code, live monitoring, kill switch, audit trail).
@@ -74,4 +74,4 @@ At the end of every turn that changed files or ran commands, add one entry at th
 
 ## 10. Lessons learned (add a line whenever Claude made a mistake and was corrected)
 - Never commit the `.claude/` folder — it is local only (user, 2026-11-29).
-- All repo files are written in English (user, 2026-11-29). Only the product's digest output is in Vietnamese.
+- Everything is in English: repo files, app UI, and the digest output (user, 2026-11-29).
