@@ -3,7 +3,7 @@
 import importlib.util
 import os
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 HERE = os.path.abspath(SPECPATH)  # noqa: F821 - provided by PyInstaller
 ROOT = os.path.dirname(HERE)
@@ -16,6 +16,9 @@ for pkg in ("trafilatura", "justext", "tzdata", "certifi", "courlan", "htmldate"
 
 hiddenimports = ["keyring.backends.Windows"]
 hiddenimports += collect_submodules("agentware")
+if importlib.util.find_spec("keyring") is not None:
+    datas += copy_metadata("keyring")
+    hiddenimports += collect_submodules("keyring.backends")
 if importlib.util.find_spec("windows_toasts") is not None:
     hiddenimports.append("windows_toasts")
 

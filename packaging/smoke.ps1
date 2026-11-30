@@ -3,7 +3,7 @@
 param([string]$Exe = "dist\agentware\agentware.exe")
 $ErrorActionPreference = "Continue"
 $Root = Split-Path -Parent $PSScriptRoot
-if (-not [IO.Path]::IsPathRooted($Exe)) { $Exe = Join-Path $Root $Exe }
+if (Test-Path -LiteralPath $Exe) { $Exe = (Resolve-Path -LiteralPath $Exe).Path }
 $script:Failed = 0
 
 # A step body returns nothing on success, or a failure reason string.
@@ -17,9 +17,25 @@ function Step([string]$name, [scriptblock]$body) {
 }
 
 # Runs the exe; returns a hashtable with Code and Out.
+function Quote-Arg([string]$a) { if ($a -match '\s') { return '"' + $a + '"' } else { return $a } }
+
 function Run-Exe([string[]]$CliArgs) {
-    $out = & $Exe @CliArgs 2>&1 | Out-String
-    return @{ Code = $LASTEXITCODE; Out = $out }
+    $outFile = Join-Path $Tmp "stdout.txt"
+    $errFile = Join-Path $Tmp "stderr.txt"
+    $argLine = ($CliArgs | ForEach-Object { Quote-Arg $_ }) -join " "
+    $p = Start-Process -FilePath $Exe -ArgumentList $argLine -PassThru -NoNewWindow `
+        -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    $null = $p.Handle  # cache the handle so ExitCode is readable after exit
+    if (-not $p.WaitForExit(120000)) {
+        try { $p.Kill() } catch { }
+        return @{ Code = -1; Out = "timeout after 120 s" }
+    }
+    $p.WaitForExit()
+    $out = ""
+    foreach ($f in @($outFile, $errFile)) {
+        if (Test-Path -LiteralPath $f) { $out += (Get-Content -LiteralPath $f -Raw) }
+    }
+    return @{ Code = $p.ExitCode; Out = $out }
 }
 
 # Step that just expects exit code 0.
@@ -51,7 +67,7 @@ try {
         $r = Run-Exe @("--help")
         if ($r.Code -ne 0) { return "exit $($r.Code)" }
         foreach ($w in @("serve", "watch", "stories")) {
-            if ($r.Out -notmatch $w) { return "help does not list '$w'" }
+            if ($r.Out -notmatch "(?m)^\s+$w\b") { return "help does not list '$w'" }
         }
     }
     Step "run --once --dry-run" {

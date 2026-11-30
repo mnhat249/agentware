@@ -27,6 +27,17 @@ code is the number of failed steps. It covers `--version`, `--help`, a dry run w
 checks, `status`, `watch --once`, `stories`, the `stop` / `resume` kill switch, and the
 data dir plus SQLite database.
 
+## Using the exe
+
+1. Unzip `agentware-<version>-win64.zip` anywhere (the whole folder is needed).
+2. Open a console in the unzipped `agentware` folder.
+3. Run `.\agentware.exe --help`, then for example `.\agentware.exe run --once`.
+
+API keys go in environment variables, in `%LOCALAPPDATA%\Agentware\.env`, or (once the keys
+command lands) Windows Credential Manager via `agentware keys set gemini`. Do NOT put a
+`.env` next to the exe: the frozen exe does not read it. Data, digests and traces live under
+`%LOCALAPPDATA%\Agentware`.
+
 ## Design notes
 
 - **One-folder, no UPX.** One-file exes unpack to a temp dir on every start (slow) and

@@ -2,9 +2,10 @@
 # Usage: powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-Set-Location -LiteralPath $Root
+Push-Location -LiteralPath $Root
+try {
 
-function Fail([string]$msg) { Write-Host "BUILD FAILED: $msg"; exit 1 }
+function Fail([string]$msg) { Write-Host "BUILD FAILED: $msg"; Pop-Location; exit 1 }
 function Check([string]$what) { if ($LASTEXITCODE -ne 0) { Fail "$what (exit $LASTEXITCODE)" } }
 
 $Venv = Join-Path $Root ".venv-build"
@@ -23,6 +24,7 @@ if ($HaveUv) {
     & uv pip install --python $Py -e ".[build,windows]"
 } else {
     & $Py -m ensurepip --upgrade
+    Check "ensurepip"
     & $Py -m pip install -e ".[build,windows]"
 }
 Check "dependency install"
@@ -49,4 +51,7 @@ $bytes = (Get-ChildItem -LiteralPath $Folder -Recurse -File | Measure-Object -Pr
 Write-Host ("Folder: {0} ({1:N1} MB)" -f $Folder, ($bytes / 1MB))
 Write-Host ("Zip:    {0} ({1:N1} MB)" -f $Zip, ((Get-Item -LiteralPath $Zip).Length / 1MB))
 Write-Host ("Built in {0:N0} s" -f $sw.Elapsed.TotalSeconds)
+} finally {
+    Pop-Location -ErrorAction SilentlyContinue
+}
 exit 0
