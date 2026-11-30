@@ -8,9 +8,8 @@
 |---|---|---|
 | Claude Code team setup (CLAUDE.md, agents, skills, hooks) | ✅ done | 2026-11-29, `.claude/` is local only |
 | S01 Foundations (package, contracts, store, HTTP gateway, trace, kill switch) | ✅ committed | `914bf66` on branch `s01-foundations` (not merged into `main`, not pushed) |
-| Collect (GitHub, HF, HN, lab blogs, Bluesky, custom RSS) — S02 | 🟡 done, not committed | branch `s02-collectors`; 142 tests pass; live run: 20/20 sources OK |
-| Dedupe | ⏳ not started | |
-| Junk filter | ⏳ not started | |
+| Collect (GitHub, HF, HN, lab blogs, Bluesky, custom RSS) — S02 | ✅ committed | `850b46e` on `s02-collectors` (not merged, not pushed) |
+| Dedupe + junk filter + fields + ranking + retention — S03 | 🟡 done, not committed | branch `s03-pipeline`; 223 tests pass; live run 362 items → 111 stories |
 | English summary | ⏳ not started | |
 | Build plan (master + 15 session files) | 🟡 draft, waiting for approval | `docs/PLAN.md`, `docs/sessions/` |
 | UI design in Figma | ⏳ not started | S06 — toolkit decided after design |
@@ -32,6 +31,22 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 04:10 UTC — S02 committed, S03 pipeline implemented
+- **Models/agents:** Opus 5.5 (main session, T01–T06 implemented directly)
+- **Done:** S02 committed as `850b46e` on `s02-collectors`; S03 on new branch `s03-pipeline`:
+  - `pipeline/canonical.py`: canonical URL (host, www/m, default port, fragment, tracking params, sorted query, IDN) and entity keys (`gh:o/r`, `gh:o/r@tag` for releases, `gh:o/r#N` for issues/PRs, `arxiv:<id>` from abs/pdf/HF papers, `hf:model:o/n` with quantized uploads → base model, `hn:N` for self-posts).
+  - `pipeline/filter.py` + `pipeline/rules/*.txt`: junk rules (spam, ads, giveaways, hiring, webinars, courses), AI allowlist with strong/weak terms (weak only → `ambiguous`, flagged for S04), AI-only sources skip it; popularity gates (GitHub ≥ 50 stars or ≥ 25 gained/24 h, HN ≥ 20, HF papers ≥ 5, HF models ≥ 20, Bluesky ≥ 30); gate-only failures on 72 h probation, promoted when a later fetch passes in time.
+  - `pipeline/dedupe.py` (+ optional `embed.py`): canonical URL → entity key → RapidFuzz ≥ 90 in 72 h (guards: conflicting keys, < 4 tokens, different numbers) → embeddings if fastembed is installed.
+  - `pipeline/fields.py` + `fields_map.toml`: source tags → keyword rules, union over cluster, ≤ 3, most specific first; LLM fields beat rules, never source tags.
+  - `pipeline/rank.py`: PLAN formula, percentile within source kind, age from the newest mention, Hot top 5 % / Notable top 20 % of 7 days.
+  - `store/retention.py`: daily cleanup (30 days, saved kept, tombstones for entity key + URL hash, orphan dropped items, old star snapshots), weekly `VACUUM INTO` backup via temp file + rename, keep 6.
+  - `pipeline/run.py`: `process()` glue with a trace decision for every drop / probation / promotion / merge / new story, plus `maintenance()`; CLI `run --once` now prints collected → dropped (by reason) → merged → stories and the top 10 with their sources.
+- **Choices beyond the plan:** new `DropReason.SPAM` + `rules/spam.txt` (the live run's top 2 were "Standalone Windows 10/11 x64" re-pack repos with farmed stars); an item with the same link/entity as a kept story ("corroborating") skips the allowlist and gate but not junk rules (an HN post linking a known arXiv paper was dropped as off-topic); items already in a story are re-checked against junk rules and detached if they now match; probation is strict (after 72 h it never comes back); release/issue URLs get their own entity key so they do not merge into the repo story; short links (t.co) are not resolved (pipeline is network-free); `RankSettings.no_metric_hot = 0.5` for sources without a metric; `pushed_at` gate dropped (search only returns repos created in the last 7 days).
+- **Files changed:** `src/agentware/pipeline/**`, `src/agentware/store/retention.py`, `src/agentware/store/repo.py`, `src/agentware/models.py`, `src/agentware/config.py`, `src/agentware/paths.py`, `src/agentware/cli.py`, `tests/pipeline/**`, `tests/test_retention.py`, `tests/fixtures/pipeline/clusters.json`, `progress.md`, `docs/sessions/README.md`
+- **Tests run:** `ruff format --check` → 60 files already formatted · `ruff check` → All checks passed · `mypy src` → no issues in 35 files · `pytest -q` → 223 passed (labelled 30-item fixture: expected clusters, every drop reason, probation, top-5 order A, B, C, E, D1) · live `run --once` → 362 items, 22 dropped (off_topic 15, spam 4, hiring 1, course 1, ad 1), 221 on probation, 111 stories; GGUF uploads merged into their base model, a Google Research post merged with a Bluesky post · grep: no `httpx` outside `tools/`, no SQL outside `store/`.
+- **Open issues / for you:** look at the top 10 once and say if the order feels right (human gate; it tunes the weights). Today it is all Hacker News: HN items are hours old, blog posts and papers are days old, so decay dominates; an `ambiguous` HN story ("Nvidia cuts gaming GPU supply") is #1 until S04 classifies it. GitHub search still has star-farmed batches (~210 stars each, created the same day) that pass the 50-star gate. Merges are rare on real data (8 in the first run). fastembed is not installed, so dedup layer 4 is off (and it would download its model outside `tools/http.py`). Not committed yet.
+- **Next:** commit S03 → S04 (Keenable article text + Gemini/Groq summaries + glossary) needs your free Gemini/Groq keys in `.env`.
 
 ### 2026-11-30 03:55 UTC — S01 committed, S02 Collectors implemented
 - **Models/agents:** Opus 5.5 (main session, T00–T05 implemented directly)

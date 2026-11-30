@@ -1,0 +1,13 @@
+# Ads and promotions. One case-insensitive regex per line, matched against the title and
+# the first 300 characters of the text. Lines starting with # are comments.
+\bsponsored\b
+\bpromo ?codes?\b
+\bcoupons?\b
+\bdiscount(ed)?\b
+\b\d{1,2} ?% off\b
+\bblack friday\b
+\bcyber monday\b
+\blimited[- ]time (offer|deal)\b
+\bbuy now\b
+\baffiliate link\b
+\buse code [A-Z0-9]{3,}\b

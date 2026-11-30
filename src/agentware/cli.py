@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime
 
-from agentware import __version__, paths
+from agentware import __version__, paths, pipeline
 from agentware.collectors.registry import (
     CollectResult,
     Registry,
@@ -24,6 +24,8 @@ from agentware.collectors.registry import (
 )
 from agentware.config import Settings, load_settings
 from agentware.models import RunStatus
+from agentware.pipeline import PipelineResult
+from agentware.pipeline.embed import load_embedder
 from agentware.safety.killswitch import KillSwitch, KillSwitchTriggered
 from agentware.store import SchemaTooNewError, StoreLockedError, connect, repo
 from agentware.timeutil import compact, to_iso, utcnow
@@ -154,6 +156,33 @@ def _print_collect(result: CollectResult) -> None:
     )
 
 
+def _print_pipeline(conn: sqlite3.Connection, result: PipelineResult, *, top: int = 10) -> None:
+    drops = ", ".join(f"{k} {v}" for k, v in result.drops.most_common()) or "none"
+    merges = ", ".join(f"{k} {v}" for k, v in result.merges.most_common()) or "none"
+    print(
+        f"\nprocessed {result.processed} → dropped {result.dropped} ({drops}) · "
+        f"probation {result.probation} · promoted {result.promoted} → "
+        f"merged {result.merged} ({merges}) → stories: {len(result.created)} new, "
+        f"{len(result.updated)} updated"
+    )
+    names = {s.source_id: s.name for s in repo.list_source_statuses(conn)}
+    print(f"\nTop {top} stories:")
+    for position, ranked in enumerate(result.ranked[:top], start=1):
+        story = repo.get_story(conn, ranked.story_id)
+        if story is None:
+            continue
+        sources = sorted(
+            {
+                names.get(s.source_id, s.source_id)
+                for s in repo.list_story_sources(conn, story.id or 0)
+            }
+        )
+        label = "" if story.label.value == "none" else f"[{story.label.value.upper()}] "
+        fields = f" ({' · '.join(f.value for f in story.fields)})" if story.fields else ""
+        print(f"{position:>2}. {label}{story.title[:90]}{fields}")
+        print(f"    score {ranked.score:.4f} · seen in {len(sources)}: {', '.join(sources)[:100]}")
+
+
 def run_once(
     *,
     dry_run: bool,
@@ -175,6 +204,7 @@ def run_once(
     status = RunStatus.RUNNING
     counts = {"sources": 0, "sources_failed": 0, "items": 0, "stories": 0}
     collected: CollectResult | None = None
+    processed: PipelineResult | None = None
     killswitch.start_watcher()  # `agentware stop` from another terminal cancels this run
     with (
         closing(conn),
@@ -212,7 +242,28 @@ def run_once(
                 counts["sources"] = collected.count("ok")
                 counts["sources_failed"] = collected.count("error")
                 counts["items"] = len(collected.items)
-                # S03 adds the pipeline here, S04 the summaries (unless --sources-only).
+                if not sources_only:
+                    killswitch.check()
+                    now = utcnow()
+                    processed = pipeline.process(
+                        collected.items,
+                        conn=conn,
+                        trace=trace,
+                        now=now,
+                        settings=settings,
+                        embedder=load_embedder(),
+                    )
+                    counts["dropped"] = processed.dropped
+                    counts["stories_new"] = len(processed.created)
+                    counts["stories"] = len(processed.ranked)
+                    pipeline.maintenance(
+                        conn,
+                        trace=trace,
+                        now=now,
+                        settings=settings,
+                        backups_dir=paths.backups_dir(),
+                    )
+                    # S04 adds the summaries here.
             status = RunStatus.OK
         except KillSwitchTriggered as exc:
             status = RunStatus.KILLED
@@ -232,6 +283,10 @@ def run_once(
                 ms=int((finished - started).total_seconds() * 1000),
             )
         trace_note = str(trace.path) if trace.path else "(trace kept in memory only)"
+        if status is RunStatus.OK and collected is not None:
+            _print_collect(collected)
+            if processed is not None:
+                _print_pipeline(conn, processed)
 
     if status is RunStatus.KILLED:
         print(f"Run {run_id} stopped by kill switch. Run `agentware resume` to allow runs.")
@@ -240,8 +295,6 @@ def run_once(
     if status is RunStatus.FAILED:
         print(f"Run {run_id} failed; see the trace: {trace_note}", file=sys.stderr)
         return EXIT_ERROR
-    if collected is not None:
-        _print_collect(collected)
     label = " (dry run)" if dry_run else " (sources only)" if sources_only else ""
     print(f"Run {run_id} finished: {status.value}{label}")
     print(f"Trace: {trace_note}")

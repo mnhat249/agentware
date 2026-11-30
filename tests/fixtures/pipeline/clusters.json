@@ -1,0 +1,52 @@
+{
+ "_comment": "Labelled pipeline fixture (S03 DoD). 'label' names the expected cluster or drop; published = hours before NOW.",
+ "sources": {
+  "hn": "hackernews",
+  "gh": "github_search",
+  "hfp": "hf_papers",
+  "hfm": "hf_models",
+  "rss:deepmind": "rss",
+  "rss:custom:misc": "rss",
+  "bluesky:x": "bluesky",
+  "github_releases:o/r": "github_releases"
+ },
+ "items": [
+  {"label": "A", "source_id": "gh", "external_id": "acme/fastllm", "url": "https://github.com/acme/fastllm", "title": "acme/fastllm: Fast LLM inference in pure C", "metric_value": 500, "published": 1, "source_tags": ["llm", "inference"]},
+  {"label": "A", "source_id": "hn", "external_id": "1001", "url": "https://github.com/acme/fastllm/tree/main", "title": "Show HN: FastLLM - LLM inference in 3,000 lines of C", "metric_value": 300, "published": 1, "discussion_url": "https://news.ycombinator.com/item?id=1001"},
+  {"label": "A", "source_id": "bluesky:x", "external_id": "at://x/1", "url": "https://github.com/acme/fastllm?utm_source=bsky", "title": "This tiny C inference engine is wild", "metric_value": 80, "published": 1},
+
+  {"label": "B", "source_id": "hfp", "external_id": "2601.01234", "url": "https://huggingface.co/papers/2601.01234", "title": "Sparse Mixture of Vision Experts for Dense Prediction", "metric_value": 50, "published": 1, "source_tags": ["cs.CV", "cs.LG"]},
+  {"label": "B", "source_id": "hn", "external_id": "1002", "url": "https://arxiv.org/abs/2601.01234v2", "title": "Sparse Mixture of Vision Experts (paper)", "metric_value": 120, "published": 1},
+
+  {"label": "C", "source_id": "rss:deepmind", "external_id": "dm-1", "url": "https://deepmind.google/blog/gemini-4-ultra/", "title": "Introducing Gemini 4 Ultra with native audio understanding and longer context", "published": 1},
+  {"label": "C", "source_id": "hn", "external_id": "1003", "url": "https://deepmind.google/blog/gemini-4-ultra?utm_medium=social", "title": "Gemini 4 Ultra", "metric_value": 250, "published": 1},
+  {"label": "C", "source_id": "bluesky:x", "external_id": "at://x/2", "url": "https://bsky.app/profile/x/post/2", "title": "Introducing Gemini 4 Ultra with native audio understanding", "metric_value": 60, "published": 1},
+
+  {"label": "D1", "source_id": "gh", "external_id": "alice/awesome-llm", "url": "https://github.com/alice/awesome-llm", "title": "alice/awesome-llm: A curated list of awesome LLM resources and tools", "metric_value": 200, "published": 1, "source_tags": ["llm"]},
+  {"label": "D2", "source_id": "gh", "external_id": "bob/awesome-llm", "url": "https://github.com/bob/awesome-llm", "title": "bob/awesome-llm: A curated list of awesome LLM resources and tools", "metric_value": 150, "published": 1, "source_tags": ["llm"]},
+
+  {"label": "E", "source_id": "hfm", "external_id": "org/Base-7B", "url": "https://huggingface.co/org/Base-7B", "title": "org/Base-7B", "metric_value": 300, "published": 1, "source_tags": ["text-generation"]},
+  {"label": "E", "source_id": "hfm", "external_id": "someone/Base-7B-GGUF", "url": "https://huggingface.co/someone/Base-7B-GGUF", "title": "someone/Base-7B-GGUF", "metric_value": 50, "published": 1, "source_tags": ["text-generation", "gguf", "base_model:quantized:org/Base-7B"]},
+
+  {"label": "R", "source_id": "github_releases:o/r", "external_id": "tag:o/r/v2.0.0", "url": "https://github.com/o/r/releases/tag/v2.0.0", "title": "o/r v2.0.0", "published": 1, "source_tags": ["release"]},
+  {"label": "K", "source_id": "hn", "external_id": "1004", "url": "https://example.org/scaling", "title": "A course of training for transformers: a scaling study", "metric_value": 80, "published": 1},
+  {"label": "AMB", "source_id": "hn", "external_id": "1005", "url": "https://example.org/gpu", "title": "Nvidia reportedly cuts gaming GPU supply for Q4", "metric_value": 90, "published": 1},
+  {"label": "CUSTOM", "source_id": "rss:custom:misc", "external_id": "misc-1", "url": "https://misc.example/post", "title": "New open-weights LLM tops the leaderboard", "published": 1},
+
+  {"label": "drop:course", "source_id": "hn", "external_id": "2001", "url": "https://example.org/course", "title": "Free course on LLMs from scratch", "metric_value": 100, "published": 1},
+  {"label": "drop:hiring", "source_id": "hn", "external_id": "2002", "url": "https://example.org/jobs", "title": "We're hiring ML engineers to build LLM agents", "metric_value": 60, "published": 1},
+  {"label": "drop:off_topic", "source_id": "hn", "external_id": "2003", "url": "https://example.org/pizza", "title": "The best pizza in Naples, ranked", "metric_value": 500, "published": 1},
+  {"label": "drop:off_topic", "source_id": "rss:custom:misc", "external_id": "misc-2", "url": "https://misc.example/garden", "title": "Spring gardening checklist", "published": 1},
+  {"label": "drop:ad", "source_id": "bluesky:x", "external_id": "at://x/3", "url": "https://bsky.app/profile/x/post/3", "title": "Black Friday: 50% off our LLM prompt pack", "metric_value": 40, "published": 1},
+  {"label": "drop:giveaway", "source_id": "bluesky:x", "external_id": "at://x/4", "url": "https://bsky.app/profile/x/post/4", "title": "Giveaway! Win a free GPU for your LLM experiments", "metric_value": 300, "published": 1},
+  {"label": "drop:webinar", "source_id": "hn", "external_id": "2004", "url": "https://example.org/webinar", "title": "Webinar: scaling RAG pipelines with LLMs", "metric_value": 30, "published": 1},
+  {"label": "drop:spam", "source_id": "gh", "external_id": "x/tool-portable-x64", "url": "https://github.com/x/tool-portable-x64", "title": "x/tool-portable-x64: Standalone Windows 11 (x64) LLM studio", "metric_value": 900, "published": 1},
+  {"label": "drop:tombstoned", "source_id": "gh", "external_id": "old/deleted", "url": "https://github.com/old/deleted", "title": "old/deleted: an old LLM repo", "metric_value": 400, "published": 1},
+
+  {"label": "probation", "source_id": "gh", "external_id": "small/new-agent", "url": "https://github.com/small/new-agent", "title": "small/new-agent: a tiny agent framework for LLMs", "metric_value": 20, "published": 1},
+  {"label": "probation", "source_id": "hn", "external_id": "3001", "url": "https://example.org/toy", "title": "Show HN: my LLM toy", "metric_value": 5, "published": 1},
+  {"label": "probation", "source_id": "hfp", "external_id": "2601.09999", "url": "https://huggingface.co/papers/2601.09999", "title": "A small paper on transformers", "metric_value": 2, "published": 1},
+  {"label": "probation", "source_id": "hfm", "external_id": "tiny/model", "url": "https://huggingface.co/tiny/model", "title": "tiny/model", "metric_value": 3, "published": 1},
+  {"label": "probation", "source_id": "bluesky:x", "external_id": "at://x/5", "url": "https://bsky.app/profile/x/post/5", "title": "Thinking about LLM evals today", "metric_value": 4, "published": 1}
+ ]
+}

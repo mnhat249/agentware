@@ -46,6 +46,9 @@ class RankSettings(_Section):
     importance_weight: float = Field(default=0.3, ge=0, le=1)
     age_offset_hours: float = Field(default=2.0, gt=0)
     decay_exponent: float = Field(default=1.5, ge=0)
+    # "hot" for sources with no metric (lab blogs, releases, custom feeds), on the 0..1 scale.
+    no_metric_hot: float = Field(default=0.5, ge=0, le=1)
+    default_importance: int = Field(default=3, ge=1, le=5)
 
 
 class EnrichSettings(_Section):

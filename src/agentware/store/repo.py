@@ -520,6 +520,252 @@ def is_tombstoned(conn: sqlite3.Connection, fingerprint: str) -> bool:
     return row is not None
 
 
+# --- pipeline queries (S03) ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StoryCandidate:
+    """A recent story the dedupe step may attach an item to."""
+
+    story_id: int
+    title: str
+    first_seen_at: datetime
+    entity_keys: frozenset[str]
+    titles: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RankingRow:
+    """One item of a recent story, with what ranking needs."""
+
+    story_id: int
+    source_id: str
+    kind: str
+    metric_value: float | None
+    published_at: datetime | None
+    first_seen_at: datetime
+    importance: int | None
+
+
+def set_item_keys(
+    conn: sqlite3.Connection, item_id: int, *, canonical_url: str | None, entity_key: str | None
+) -> None:
+    with transaction(conn):
+        conn.execute(
+            "UPDATE raw_items SET canonical_url = ?, entity_key = ? WHERE id = ?",
+            (canonical_url, entity_key, item_id),
+        )
+
+
+def touch_story(conn: sqlite3.Connection, story_id: int, *, at: datetime) -> None:
+    """A source served this story again: move ``last_seen_at`` forward."""
+    with transaction(conn):
+        conn.execute(
+            "UPDATE stories SET last_seen_at = MAX(last_seen_at, ?) WHERE id = ?",
+            (_ts(at), story_id),
+        )
+
+
+def detach_item(conn: sqlite3.Connection, raw_item_id: int) -> int | None:
+    """Remove an item from its story (and that story's source link); delete the story if it
+    is left empty. Returns the story id it was in."""
+    story_id = story_id_for_item(conn, raw_item_id)
+    item = get_raw_item(conn, raw_item_id)
+    if story_id is None or item is None:
+        return None
+    with transaction(conn):
+        conn.execute("DELETE FROM story_items WHERE raw_item_id = ?", (raw_item_id,))
+        for url in (item.url, item.discussion_url):
+            if url:
+                conn.execute(
+                    "DELETE FROM story_sources WHERE story_id = ? AND source_id = ? AND url = ?",
+                    (story_id, item.source_id, url),
+                )
+        left = conn.execute(
+            "SELECT count(*) FROM story_items WHERE story_id = ?", (story_id,)
+        ).fetchone()[0]
+        if left == 0:
+            conn.execute("DELETE FROM stories WHERE id = ?", (story_id,))
+    return story_id
+
+
+def story_id_for_item(conn: sqlite3.Connection, raw_item_id: int) -> int | None:
+    row = conn.execute(
+        "SELECT story_id FROM story_items WHERE raw_item_id = ?", (raw_item_id,)
+    ).fetchone()
+    return int(row[0]) if row else None
+
+
+def find_story_by_url(conn: sqlite3.Connection, canonical_url: str) -> int | None:
+    row = conn.execute(
+        """
+        SELECT si.story_id FROM story_items si JOIN raw_items r ON r.id = si.raw_item_id
+        WHERE r.canonical_url = ? ORDER BY si.story_id DESC LIMIT 1
+        """,
+        (canonical_url,),
+    ).fetchone()
+    return int(row[0]) if row else None
+
+
+def find_story_by_entity_key(conn: sqlite3.Connection, entity_key: str) -> int | None:
+    row = conn.execute(
+        """
+        SELECT si.story_id FROM story_items si JOIN raw_items r ON r.id = si.raw_item_id
+        WHERE r.entity_key = ? ORDER BY si.story_id DESC LIMIT 1
+        """,
+        (entity_key,),
+    ).fetchone()
+    return int(row[0]) if row else None
+
+
+def recent_story_candidates(conn: sqlite3.Connection, *, since: datetime) -> list[StoryCandidate]:
+    rows = conn.execute(
+        """
+        SELECT s.id, s.title, s.first_seen_at, r.entity_key, r.title AS item_title
+        FROM stories s
+        JOIN story_items si ON si.story_id = s.id
+        JOIN raw_items r ON r.id = si.raw_item_id
+        WHERE s.first_seen_at >= ?
+        ORDER BY s.id
+        """,
+        (_ts(since),),
+    ).fetchall()
+    grouped: dict[int, tuple[str, str, set[str], list[str]]] = {}
+    for row in rows:
+        entry = grouped.setdefault(row["id"], (row["title"], row["first_seen_at"], set(), []))
+        if row["entity_key"]:
+            entry[2].add(row["entity_key"])
+        entry[3].append(row["item_title"])
+    return [
+        StoryCandidate(
+            story_id=sid,
+            title=title,
+            first_seen_at=_req_dt(first_seen),
+            entity_keys=frozenset(keys),
+            titles=tuple(titles),
+        )
+        for sid, (title, first_seen, keys, titles) in grouped.items()
+    ]
+
+
+def source_kinds(conn: sqlite3.Connection) -> dict[str, str]:
+    return {r["id"]: r["kind"] for r in conn.execute("SELECT id, kind FROM sources")}
+
+
+def ranking_rows(conn: sqlite3.Connection, *, since: datetime) -> list[RankingRow]:
+    """Every item of every story seen since ``since``."""
+    rows = conn.execute(
+        """
+        SELECT s.id AS story_id, r.source_id, src.kind, r.metric_value, r.published_at,
+               s.first_seen_at, s.importance
+        FROM stories s
+        JOIN story_items si ON si.story_id = s.id
+        JOIN raw_items r ON r.id = si.raw_item_id
+        JOIN sources src ON src.id = r.source_id
+        WHERE s.last_seen_at >= ?
+        """,
+        (_ts(since),),
+    ).fetchall()
+    return [
+        RankingRow(
+            story_id=r["story_id"],
+            source_id=r["source_id"],
+            kind=r["kind"],
+            metric_value=r["metric_value"],
+            published_at=_dt(r["published_at"]),
+            first_seen_at=_req_dt(r["first_seen_at"]),
+            importance=r["importance"],
+        )
+        for r in rows
+    ]
+
+
+def stories_seen_since(conn: sqlite3.Connection, *, since: datetime) -> list[Story]:
+    rows = conn.execute(
+        "SELECT * FROM stories WHERE last_seen_at >= ? ORDER BY score DESC, id", (_ts(since),)
+    ).fetchall()
+    return [_row_to_story(r) for r in rows]
+
+
+def update_story_rank(
+    conn: sqlite3.Connection, scores: list[tuple[int, float, StoryLabel]]
+) -> None:
+    with transaction(conn):
+        conn.executemany(
+            "UPDATE stories SET score = ?, label = ? WHERE id = ?",
+            [(score, label.value, sid) for sid, score, label in scores],
+        )
+
+
+def story_ids_without_done_summary(conn: sqlite3.Connection, story_ids: list[int]) -> list[int]:
+    if not story_ids:
+        return []
+    done = {
+        r[0]
+        for r in conn.execute(
+            f"SELECT story_id FROM summaries WHERE status = 'done' AND story_id IN "
+            f"({','.join('?' * len(story_ids))})",
+            story_ids,
+        )
+    }
+    return [sid for sid in story_ids if sid not in done]
+
+
+# --- retention (S03) -----------------------------------------------------------------
+
+
+def expired_story_ids(conn: sqlite3.Connection, *, cutoff: datetime) -> list[int]:
+    """Stories last seen before ``cutoff`` that are not saved."""
+    rows = conn.execute(
+        """
+        SELECT s.id FROM stories s LEFT JOIN user_state u ON u.story_id = s.id
+        WHERE s.last_seen_at < ? AND u.saved_at IS NULL
+        ORDER BY s.id
+        """,
+        (_ts(cutoff),),
+    ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
+def delete_stories(conn: sqlite3.Connection, story_ids: list[int]) -> int:
+    """Delete stories with their items and summaries. Returns the number of items deleted."""
+    if not story_ids:
+        return 0
+    marks = ",".join("?" * len(story_ids))
+    with transaction(conn):
+        item_ids = [
+            r[0]
+            for r in conn.execute(
+                f"SELECT raw_item_id FROM story_items WHERE story_id IN ({marks})", story_ids
+            )
+        ]
+        conn.execute(f"DELETE FROM stories WHERE id IN ({marks})", story_ids)
+        if item_ids:
+            conn.execute(
+                f"DELETE FROM raw_items WHERE id IN ({','.join('?' * len(item_ids))})", item_ids
+            )
+    return len(item_ids)
+
+
+def delete_orphan_raw_items(conn: sqlite3.Connection, *, cutoff: datetime) -> int:
+    """Delete items fetched before ``cutoff`` that never joined a story (dropped ones)."""
+    with transaction(conn):
+        cur = conn.execute(
+            """
+            DELETE FROM raw_items WHERE fetched_at < ?
+              AND id NOT IN (SELECT raw_item_id FROM story_items)
+            """,
+            (_ts(cutoff),),
+        )
+    return cur.rowcount
+
+
+def prune_star_snapshots(conn: sqlite3.Connection, *, cutoff: datetime) -> int:
+    with transaction(conn):
+        cur = conn.execute("DELETE FROM star_snapshots WHERE taken_at < ?", (_ts(cutoff),))
+    return cur.rowcount
+
+
 # --- star snapshots (GitHub / HF velocity) ------------------------------------------
 
 

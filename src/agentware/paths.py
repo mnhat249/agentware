@@ -60,6 +60,10 @@ def settings_file() -> Path:
     return data_dir() / "settings.toml"
 
 
+def backups_dir() -> Path:
+    return data_dir() / "backups"
+
+
 def user_feeds_file() -> Path:
     """Optional ``[[custom_rss]]`` feeds the user adds."""
     return data_dir() / "feeds.toml"

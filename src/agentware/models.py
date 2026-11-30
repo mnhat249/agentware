@@ -43,6 +43,7 @@ class Field(StrEnum):
 
 class DropReason(StrEnum):
     AD = "ad"
+    SPAM = "spam"
     COURSE = "course"
     GIVEAWAY = "giveaway"
     HIRING = "hiring"

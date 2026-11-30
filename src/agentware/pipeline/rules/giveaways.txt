@@ -1,0 +1,10 @@
+# Giveaways, contests and engagement bait.
+\bgiveaways?\b
+\bgiving away\b
+\bwin an? (free|brand[- ]new)\b
+\bchance to win\b
+\bsweepstakes?\b
+\bairdrops?\b
+\blike (and|&) (retweet|repost)\b
+\bfollow for more\b
+\bthread 🧵
