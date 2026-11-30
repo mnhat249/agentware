@@ -33,10 +33,10 @@ One file per Claude Code session. The master plan is [`../PLAN.md`](../PLAN.md).
 | S02 | [Collectors](S02-collectors.md) | done, committed on `s02-collectors` (2026-11-30) |
 | S03 | [Merge, filter, fields, rank, retention](S03-pipeline.md) | done, committed on `s03-pipeline` (2026-11-30) |
 | S04 | [Article text (Keenable) + English summaries + glossary growth](S04-summaries.md) | done on `s04-summaries` (2026-11-30); live Gemini smoke test pending |
-| S05 | [Agent loop, safety, digest, Trap Pack](S05-agent-loop.md) | not started |
+| S05 | [Agent loop, safety, digest, Trap Pack](S05-agent-loop.md) | code done on `s05-agent-loop` (2026-11-30); official Trap Pack + `serve` trace pending |
 | S06 | [UI design in Figma + app API](S06-ui-design-figma.md) | not started |
 | S07 | [UI build](S07-ui-build.md) | blocked by S06 |
-| S08 | [Desktop integration, packaging, submission](S08-desktop-packaging.md) | not started |
+| S08 | [Desktop integration, packaging, submission](S08-desktop-packaging.md) | part 1 (keys, exe, docs) merged on `s08-desktop` (2026-11-30); tray/toasts/autostart wait for S06 |
 | S09 | [Better summaries (source-specific text, eval)](S09-better-summaries.md) | roadmap |
 | S10 | [Feedback loop](S10-feedback-loop.md) | roadmap |
 | S11 | [Settings and onboarding](S11-settings-onboarding.md) | roadmap |
