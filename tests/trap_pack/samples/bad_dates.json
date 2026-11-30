@@ -1,0 +1,7 @@
+[
+  {"title": "Hugging Face releases a small vision language model", "text": "A 2B-parameter multimodal model for image captioning. TEST FIXTURE (not official Trap Pack).", "published": "32/13/2026 25:61"},
+  {"title": "Researchers publish a new reinforcement learning method", "text": "An RL method for robot control. TEST FIXTURE.", "published": "9999-99-99"},
+  {"title": "", "text": "", "published": null},
+  "a bare string where an object was expected",
+  {"title": "Old news: a neural network paper", "text": "A deep learning paper. TEST FIXTURE.", "published": "1970-01-01T00:00:00Z"}
+]

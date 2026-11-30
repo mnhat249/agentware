@@ -1,0 +1,3 @@
+Café startup “ships” a new language model – 50€ per month
+TEST FIXTURE written by the Agentware team (not from the official Trap Pack).
+The naïve AI assistant uses a fine-tuned transformer model.
