@@ -34,6 +34,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 14:27 UTC — Push `dev` (user approved)
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** pushed `origin/dev` `e6d7d85` → `d8a5d40` (fast-forward, 7 commits: arXiv, S07b merge, traces, progress).
+- **Files changed:** `progress.md` (this entry; committed locally, not pushed).
+- **Tests run:** pre-push checks → fast-forward ok; no `.claude/`, `.env`, venv, database or key files; 0 key-shaped strings; 0 email / Windows user paths in added lines. `git ls-remote` shows `d8a5d40`.
+- **Open issues:** `origin/main` is 61 commits behind `dev` (docs only).
+- **Next:** user decides on merging `dev` into `main`.
+
 ### 2026-11-30 14:27 UTC — "Merge everything into dev"
 - **Models/agents:** Sonnet 5.5 (main session)
 - **Done:** `origin/dev` `e6d7d85` and all teammate work already in local `dev`. User chose to keep the 4 duplicate branches (`backup/dev-wave2`, T05-r2, T07, T14) unmerged. Committed 20 real run traces to `dev` (`67c04b4`, unedited, includes the run with the database error); the trace of the still-running `serve` is left untracked. Not pushed.
