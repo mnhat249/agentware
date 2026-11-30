@@ -33,6 +33,13 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 11:20 UTC — Push + S07 T05 screens
+- **Models/agents:** Opus 5.5 (main session)
+- **Done:** pushed `s06-ui` to origin (your OK). Bridge: custom topics (list / add / remove), remove your own feed (built-in sources refused), topics in the filter options. Web: navigation menu, Glossary (search, field, term detail, Review tab), Sources (switches, add / remove feed), Runs (history), Settings (schedule, retention, notifications, topics, key status, usage), topic filter on the Feed. All from SDS components.
+- **Tests run:** `ruff check` → All checks passed · `mypy src` → no issues · `pytest -q` → 747 passed, 2 skipped · `npm run typecheck` → OK · `npm run build` → OK · browser check with `?fake` at 400×680: menu, Glossary, Sources, Settings, Runs render with no new console errors.
+- **Open:** Onboarding screen; Code Connect; screenshot tests (T06); glossary popover in the story text; real-window check with your data.
+- **Next:** T06 screenshot tests, then the remaining items.
+
 ### 2026-11-30 10:40 UTC — Commit S06 + S07
 - **Done:** commit `0efb1ab` on `s06-ui` (429 files: S06 app API, docs, tests; S07 shell, bridge, `ui/web`, packaged build). Staged diff scanned for key patterns (Gemini/Groq/OpenAI/GitHub/private keys): none.
 - **Left out on purpose:** `.env.example` (working copy holds a real key — move it to `.env` and rotate it) and 8 untracked `traces/run-*.jsonl` from local runs. Not pushed.

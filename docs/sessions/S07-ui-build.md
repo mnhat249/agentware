@@ -38,10 +38,10 @@ Usefulness and the demo: the window is how you read the digest every day.
 |---|---|---|
 | T00 | ✅ built | `src/agentware/ui/{bridge,shell,__main__}.py`, `agentware ui [--large] [--pin] [--debug]`, `[ui]` extra = `pywebview>=5`; 8 tests in `tests/ui/test_bridge.py` (JSON-safe results, filter saved, links only from the story's own sources, kill switch, run progress accumulates and hides secrets) |
 | T01 | ✅ built | `ui/web/` Vite + React 18; SDS vendored unmodified from `github.com/figma/sds` @ `05525f7` (MIT) into `ui/web/src/sds/`; `react-aria-components` pinned to the SDS lockfile (1.13.0); Inter bundled; build goes to `src/agentware/ui/static/` (committed so the judges need no Node). `npm run typecheck` checks our files (6 known upstream type errors in vendored `Button.tsx` / `AnchorOrButton.tsx` are reported, not fixed). Code Connect not done. |
-| T02 | 🟡 Feed built | read filter (Tag Toggle Group), source + field (Select Field), Story Card (Figma node 2:668), pager, state banner (Notification); topic select not yet |
+| T02 | ✅ built | read filter (Tag Toggle Group), source + field + your-topic (Select Field), Story Card (Figma node 2:668), pager, state banner (Notification) |
 | T03 | 🟡 basic | Story detail: tags, summary / source text, source links via `open_link`, save, mark unread; glossary popover not yet |
 | T04 | ✅ built | Run monitor: state tag, Stop run / Resume (kill switch), step progress bar, counters, per-source table, live log; polls every second |
-| T05 | ⏳ | Glossary, Sources, Runs, Settings, Onboarding |
+| T05 | 🟡 4 of 5 built | Navigation menu (SDS MenuButton). Glossary: search + field filter, term detail with its stories, Review tab (approve / reject). Sources: on/off (SDS Switch), health, add / remove your own feeds. Runs: history table (audit trail). Settings: schedule on/off + interval, retention, notification limits and quiet hours, your topics, AI key status (never values), usage today. **Onboarding not built** (the Feed banners cover first run / no key). |
 | T06 | ⏳ | Screenshot tests; manual check done in the browser with `?fake` (light + dark, kill switch) |
 
 ## Tasks (draft — finalised when the Figma screens are signed off)

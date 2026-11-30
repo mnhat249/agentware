@@ -5,10 +5,52 @@ import type {
   AppState,
   RunProgress,
   RunStatus,
+  RunSummary,
   StoryCard,
   StoryDetail,
   StoryFilter,
+  SourceView,
+  Settings,
+  Term,
+  Topic,
 } from "./types";
+
+const term = (id: number, t: string, explanation: string, status: string, fields: string[], expansion: string | null = null, mentions = 3): Term => ({
+  id,
+  term: t,
+  expansion,
+  explanation,
+  aliases: [],
+  fields,
+  status,
+  mention_count: mentions,
+  created_at: "2026-11-29T08:00:00+00:00",
+});
+
+const terms: Term[] = [
+  term(1, "MoE", "A model made of many expert sub-networks; each token uses only a few of them, so it runs cheaper than its size suggests.", "curated", ["DL", "NLP"], "Mixture of Experts", 12),
+  term(2, "RAG", "The model looks up documents first and answers from them, which reduces made-up answers.", "curated", ["NLP"], "Retrieval-Augmented Generation", 9),
+  term(3, "LoRA", "A cheap way to fine-tune a big model by training small extra matrices instead of all weights.", "curated", ["DL"], "Low-Rank Adaptation", 7),
+  term(4, "GGUF", "A file format for running quantized models locally with llama.cpp.", "auto", ["NLP"], null, 4),
+  term(5, "VLM", "A model that reads images and text together.", "auto", ["Multimodal", "CV"], "Vision-Language Model", 2),
+];
+
+let topics: Topic[] = [{ name: "Robots", keywords: ["humanoid", "robot arm"] }];
+
+let sourceList: SourceView[] = [
+  { source_id: "hackernews", name: "Hacker News", kind: "hackernews", enabled: true, state: "ok", message: null, last_ok_at: "2026-11-30T09:00:00+00:00", paused_until: null, last_item_count: 29, custom: false },
+  { source_id: "huggingface", name: "Hugging Face", kind: "huggingface", enabled: true, state: "ok", message: null, last_ok_at: "2026-11-30T09:00:00+00:00", paused_until: null, last_item_count: 41, custom: false },
+  { source_id: "rss:deepmind", name: "Google DeepMind", kind: "rss", enabled: true, state: "ok", message: null, last_ok_at: "2026-11-30T09:00:00+00:00", paused_until: null, last_item_count: 0, custom: false },
+  { source_id: "bluesky:hf.co", name: "Bluesky: hf.co", kind: "bluesky", enabled: false, state: "ok", message: null, last_ok_at: null, paused_until: null, last_item_count: 0, custom: false },
+  { source_id: "rss:custom:old", name: "My old feed", kind: "rss", enabled: true, state: "paused", message: "HTTP 404 - feed moved?", last_ok_at: "2026-11-28T09:00:00+00:00", paused_until: "2026-11-30T15:00:00+00:00", last_item_count: 0, custom: true },
+];
+
+let settings: Settings = {
+  interval_min: 60,
+  retention_days: 30,
+  notify: { max_per_hour: 3, max_per_day: 15, quiet_hours_start: "23:00", quiet_hours_end: "07:00" },
+};
+let paused = false;
 
 const card = (
   id: number,
@@ -96,7 +138,7 @@ const progress = (): RunProgress => ({
 });
 
 const appState = (): AppState => ({
-  states: killed ? ["killed", "no_ai_key"] : ["no_ai_key"],
+  states: [...(killed ? ["killed"] : []), "no_ai_key", ...(paused ? ["paused"] : [])],
   primary: killed ? "killed" : "no_ai_key",
   message: killed
     ? "Stopped. No runs will start until you resume."
@@ -133,6 +175,7 @@ export const fakeApi: Api = {
         { id: "rss:googleresearch", name: "Google Research" },
       ],
       fields: ["ML", "DL", "CV", "NLP", "RL", "Robotics", "Multimodal", "Agents"],
+      topics: topics.map((t) => t.name),
     };
   },
   async list_stories(f, page) {
@@ -184,5 +227,88 @@ export const fakeApi: Api = {
   },
   async run_progress() {
     return progress();
+  },
+  async list_runs(): Promise<RunSummary[]> {
+    return [
+      { id: "r_20261130_0900", started_at: "2026-11-30T09:00:00+00:00", finished_at: null, status: "running", counts: { items: 391 }, has_trace: true },
+      { id: "r_20261130_0800", started_at: "2026-11-30T08:00:00+00:00", finished_at: "2026-11-30T08:03:10+00:00", status: "ok", counts: { items: 388, new_stories: 12, sources_failed: 1 }, has_trace: true },
+      { id: "r_20261130_0700", started_at: "2026-11-30T07:00:00+00:00", finished_at: "2026-11-30T07:00:40+00:00", status: "killed", counts: { items: 80 }, has_trace: true },
+    ];
+  },
+  async pause_schedule() {
+    paused = true;
+  },
+  async resume_schedule() {
+    paused = false;
+  },
+  async usage_today() {
+    return [
+      { provider: "gemini", requests: 23, tokens: 41000, exhausted: false },
+      { provider: "groq", requests: 0, tokens: 0, exhausted: false },
+    ];
+  },
+  async key_status() {
+    return { GEMINI_API_KEY: false, GROQ_API_KEY: false, KEENABLE_API_KEY: false };
+  },
+  async get_settings() {
+    return settings;
+  },
+  async update_settings(changes) {
+    const merged = { ...settings, ...changes, notify: { ...settings.notify, ...((changes.notify as object) ?? {}) } } as Settings;
+    if (merged.interval_min < 5 || merged.interval_min > 1440)
+      return { ok: false, errors: ["interval_min: Input should be between 5 and 1440"], settings };
+    settings = merged;
+    return { ok: true, errors: [], settings };
+  },
+  async topics() {
+    return topics;
+  },
+  async add_topic(name, keywords) {
+    const words = keywords.split(",").map((w) => w.trim()).filter(Boolean);
+    if (!name.trim()) return { ok: false, error: "A topic needs a name." };
+    if (!words.length) return { ok: false, error: "A topic needs at least one keyword." };
+    topics = [...topics.filter((t) => t.name !== name), { name, keywords: words }];
+    return { ok: true };
+  },
+  async remove_topic(name) {
+    topics = topics.filter((t) => t.name !== name);
+    return { ok: true };
+  },
+  async sources() {
+    return sourceList;
+  },
+  async set_source_enabled(id, enabled) {
+    sourceList = sourceList.map((s) => (s.source_id === id ? { ...s, enabled } : s));
+    return { ok: true };
+  },
+  async add_custom_feed(id, name, url) {
+    if (!/^https?:\/\//.test(url)) return { ok: false, error: "The feed URL must start with http:// or https://." };
+    sourceList = [...sourceList, { source_id: `rss:custom:${id}`, name, kind: "rss", enabled: true, state: "ok", message: "added — checked on the next run", last_ok_at: null, paused_until: null, last_item_count: 0, custom: true }];
+    return { ok: true };
+  },
+  async remove_custom_feed(sourceId) {
+    sourceList = sourceList.filter((s) => s.source_id !== sourceId);
+    return { ok: true };
+  },
+  async glossary_search(query, field) {
+    const q = query.trim().toLowerCase();
+    return terms.filter(
+      (t) =>
+        t.status !== "rejected" &&
+        (!q || t.term.toLowerCase().includes(q) || (t.expansion ?? "").toLowerCase().includes(q)) &&
+        (!field || t.fields.includes(field)),
+    );
+  },
+  async get_term(id) {
+    const t = terms.find((x) => x.id === id);
+    return t ? { term: t, stories: [{ id: 6, title: stories[5].title }] } : null;
+  },
+  async review_queue() {
+    return terms.filter((t) => t.status === "auto");
+  },
+  async review_term(id, decision) {
+    const t = terms.find((x) => x.id === id);
+    if (t) t.status = decision === "approve" ? "approved" : "rejected";
+    return { ok: true };
   },
 };

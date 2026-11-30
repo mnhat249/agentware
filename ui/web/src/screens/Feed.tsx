@@ -19,7 +19,7 @@ const ANY = "__any__";
 
 export function Feed({ onOpen, refreshKey }: { onOpen: (id: number) => void; refreshKey: number }) {
   const [page, setPage] = useState<StoryPage | null>(null);
-  const [options, setOptions] = useState<FilterOptions>({ sources: [], fields: [] });
+  const [options, setOptions] = useState<FilterOptions>({ sources: [], fields: [], topics: [] });
 
   const load = useCallback(async (filt: StoryFilter | null, n: number) => {
     const a = await api();
@@ -86,6 +86,21 @@ export function Feed({ onOpen, refreshKey }: { onOpen: (id: number) => void; ref
             </SelectItem>
           ))}
         </SelectField>
+        {(options.topics.length > 0 || filter.topic) && (
+          <SelectField
+            aria-label="Your topic"
+            placeholder="Topic"
+            selectedKey={filter.topic ?? ANY}
+            onSelectionChange={(k) => change({ topic: k === ANY ? null : String(k) })}
+          >
+            <SelectItem id={ANY}>Any topic</SelectItem>
+            {options.topics.map((t) => (
+              <SelectItem key={t} id={t}>
+                {t}
+              </SelectItem>
+            ))}
+          </SelectField>
+        )}
       </div>
 
       {page && page.items.length === 0 && (

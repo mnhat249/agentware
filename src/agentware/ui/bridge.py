@@ -11,9 +11,11 @@ connection through the app services, so no connection is shared between threads.
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import webbrowser
 from collections.abc import Callable
+from contextlib import closing
 from typing import Any
 
 from agentware.app import monitor, sources_api
@@ -23,6 +25,8 @@ from agentware.app.serialize import jsonable
 from agentware.app.service import AppService, StoryFilter
 from agentware.app.sources_api import SourceError
 from agentware.models import Field
+from agentware.store import connect
+from agentware.topics import TopicError, add_topic, list_topics, remove_topic
 
 JsonDict = dict[str, Any]
 
@@ -54,7 +58,9 @@ class Bridge:
         glossary: GlossaryAPI | None = None,
         open_url: Callable[[str], Any] = webbrowser.open,
         status: Callable[[], monitor.RunStatusView] = monitor.run_status,
+        conn_factory: Callable[[], sqlite3.Connection] = connect,
     ) -> None:
+        self._connect = conn_factory
         self._service = service or AppService()
         self._glossary_api = glossary
         self._open_url = open_url
@@ -91,7 +97,27 @@ class Bridge:
         return {
             "sources": sorted(sources, key=lambda s: s["name"].lower()),
             "fields": [f.value for f in Field],
+            "topics": [t["name"] for t in self.topics()],
         }
+
+    # --- custom topics (UC-004) ----------------------------------------------------
+
+    def topics(self) -> list[JsonDict]:
+        with closing(self._connect()) as conn:
+            return [{"name": t.name, "keywords": list(t.keywords)} for t in list_topics(conn)]
+
+    def add_topic(self, name: str, keywords: list[str] | str) -> JsonDict:
+        words = keywords.split(",") if isinstance(keywords, str) else list(keywords or [])
+        try:
+            with closing(self._connect()) as conn:
+                add_topic(conn, str(name), [str(w) for w in words])
+        except TopicError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True}
+
+    def remove_topic(self, name: str) -> JsonDict:
+        with closing(self._connect()) as conn:
+            return {"ok": remove_topic(conn, str(name))}
 
     def list_stories(self, filt: JsonDict | None = None, page: int = 1) -> JsonDict:
         parsed = _filter(filt)
@@ -177,6 +203,14 @@ class Bridge:
         except SourceError as exc:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "source_id": source_id}
+
+    def remove_custom_feed(self, source_id: str) -> JsonDict:
+        """Remove a feed the user added (``rss:custom:<id>``); built-in sources are kept."""
+        prefix = "rss:custom:"
+        if not str(source_id).startswith(prefix):
+            return {"ok": False, "error": "Only feeds you added can be removed."}
+        removed = sources_api.remove_custom_feed(str(source_id)[len(prefix) :])
+        return {"ok": removed} if removed else {"ok": False, "error": "Feed not found."}
 
     # --- glossary ------------------------------------------------------------------
 

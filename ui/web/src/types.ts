@@ -100,11 +100,81 @@ export interface RunProgress {
 export interface FilterOptions {
   sources: { id: string; name: string }[];
   fields: string[];
+  topics: string[];
 }
 
 export interface Result {
   ok: boolean;
   error?: string;
+}
+
+export interface Term {
+  id: number;
+  term: string;
+  expansion: string | null;
+  explanation: string;
+  aliases: string[];
+  fields: string[];
+  status: "auto" | "curated" | "approved" | "rejected" | string;
+  mention_count: number;
+  created_at: string;
+}
+
+export interface TermDetail {
+  term: Term;
+  stories: { id: number; title: string }[];
+}
+
+export interface SourceView {
+  source_id: string;
+  name: string;
+  kind: string;
+  enabled: boolean;
+  state: "ok" | "paused" | "error" | string;
+  message: string | null;
+  last_ok_at: string | null;
+  paused_until: string | null;
+  last_item_count: number;
+  custom: boolean;
+}
+
+export interface RunSummary {
+  id: string;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  counts: Record<string, number>;
+  has_trace: boolean;
+}
+
+export interface UsageLine {
+  provider: string;
+  requests: number;
+  tokens: number;
+  exhausted: boolean;
+}
+
+export interface Topic {
+  name: string;
+  keywords: string[];
+}
+
+export interface Settings {
+  interval_min: number;
+  retention_days: number;
+  notify: {
+    max_per_hour: number;
+    max_per_day: number;
+    quiet_hours_start: string;
+    quiet_hours_end: string;
+  };
+  [key: string]: unknown;
+}
+
+export interface SettingsResult {
+  ok: boolean;
+  errors: string[];
+  settings: Settings;
 }
 
 export interface Api {
@@ -120,4 +190,22 @@ export interface Api {
   resume(): Promise<RunStatus>;
   run_status(): Promise<RunStatus>;
   run_progress(runId: string): Promise<RunProgress>;
+  list_runs(limit: number): Promise<RunSummary[]>;
+  pause_schedule(): Promise<void>;
+  resume_schedule(): Promise<void>;
+  usage_today(): Promise<UsageLine[]>;
+  key_status(): Promise<Record<string, boolean>>;
+  get_settings(): Promise<Settings>;
+  update_settings(changes: Record<string, unknown>): Promise<SettingsResult>;
+  topics(): Promise<Topic[]>;
+  add_topic(name: string, keywords: string): Promise<Result>;
+  remove_topic(name: string): Promise<Result>;
+  sources(): Promise<SourceView[]>;
+  set_source_enabled(id: string, enabled: boolean): Promise<Result>;
+  add_custom_feed(id: string, name: string, url: string): Promise<Result>;
+  remove_custom_feed(sourceId: string): Promise<Result>;
+  glossary_search(query: string, field: string | null): Promise<Term[]>;
+  get_term(id: number): Promise<TermDetail | null>;
+  review_queue(): Promise<Term[]>;
+  review_term(id: number, decision: "approve" | "reject"): Promise<Result>;
 }

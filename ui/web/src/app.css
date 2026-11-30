@@ -121,6 +121,13 @@ body {
   color: var(--sds-color-text-brand-default);
 }
 
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sds-size-space-300);
+  padding-top: var(--sds-size-space-300);
+}
+
 .pager {
   align-items: center;
   display: flex;

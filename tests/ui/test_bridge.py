@@ -95,5 +95,15 @@ def test_source_and_feed_errors_come_back_as_messages(
     assert "http" in b.add_custom_feed("x1", "X", "ftp://x")["error"]
 
 
+def test_custom_topics_and_feeds(db: sqlite3.Connection, tmp_path: Path) -> None:
+    b = bridge()
+    assert b.add_topic("Robots", "humanoid, robot arm")["ok"] is True
+    assert b.topics() == [{"name": "Robots", "keywords": ["humanoid", "robot arm"]}]
+    assert b.filter_options()["topics"] == ["Robots"]
+    assert b.add_topic("Empty", [])["ok"] is False
+    assert b.remove_topic("robots") == {"ok": True}
+    assert b.remove_custom_feed("hackernews")["ok"] is False  # built-in sources stay
+
+
 def test_built_ui_is_packaged() -> None:
     assert (static_dir() / "index.html").is_file(), "run `npm run build` in ui/web"
