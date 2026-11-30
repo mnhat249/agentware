@@ -237,11 +237,16 @@ body {
 .app-tabs {
   background: var(--sds-color-background-default-default);
   border-top: var(--sds-size-stroke-border) solid var(--sds-color-border-default-default);
+  gap: var(--sds-size-space-100);
   justify-content: space-around;
-  padding: var(--sds-size-space-100) var(--sds-size-space-200);
+  padding: var(--sds-size-space-100);
 }
 .app-tabs .navigation-button {
   flex: 1;
+  padding-inline: var(--sds-size-space-100);
+}
+.app-tabs .navigation-button[data-hovered]:not([data-selected]) {
+  color: var(--sds-color-text-neutral-secondary);
 }
 .term-popover {
   background: var(--sds-color-background-default-default);
@@ -513,4 +518,49 @@ body {
   .run-progress-fill {
     transition: none;
   }
+}
+
+/* Paper card (depth plan F6-F10) */
+.paper-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-200, 8px);
+  padding-block: var(--space-300, 12px);
+}
+.paper-fields {
+  display: grid;
+  gap: var(--space-200, 8px);
+  margin: 0;
+}
+.paper-fields dd,
+.paper-fields dt {
+  margin: 0;
+}
+.paper-quote summary,
+.paper-abstract summary {
+  cursor: pointer;
+}
+.paper-quote blockquote {
+  margin: 4px 0 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid currentColor;
+  opacity: 0.8;
+}
+.paper-prereq ul {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.export-note {
+  overflow-wrap: anywhere;
+}
+.compare-grid {
+  display: grid;
+  gap: var(--space-300, 12px);
+  align-items: start;
+  /* three or four papers do not fit the compact window: scroll sideways, keep columns readable */
+  overflow-x: auto;
+}
+.paper-questions {
+  display: grid;
+  gap: var(--space-200, 8px);
 }

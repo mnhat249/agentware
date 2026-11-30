@@ -1,1 +1,1 @@
-"""User-initiated exports from the reader."""
+"""User-initiated BibTeX, Markdown and calendar exports from the reader."""

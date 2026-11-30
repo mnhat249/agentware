@@ -1,12 +1,13 @@
 // Redesigned reader app (docs/ui/redesign): setup on first open, then Today · Saved ·
 // Following · Settings, with Activity behind the status line. The app keeps the agent alive.
 import { useCustomMediaQuery } from "hooks";
-import { IconActivity, IconBookmark, IconCalendar, IconList, IconMoreHorizontal, IconRss, IconSettings } from "icons";
+import { IconActivity, IconBookmark, IconCalendar, IconGitBranch, IconList, IconMoreHorizontal, IconRss, IconSettings } from "icons";
 import { Button, Navigation, NavigationButton, Notification, TextHeading, TextSmall, TextStrong } from "primitives";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { statusLine } from "./copy";
 import { Activity } from "./screens/Activity";
+import { Compare } from "./screens/Compare";
 import { Deadlines } from "./screens/Deadlines";
 import { Ideas } from "./screens/Ideas";
 import { Review } from "./screens/Review";
@@ -19,12 +20,13 @@ import { Story } from "./screens/Story";
 import { Today } from "./screens/Today";
 import type { ReaderStatus } from "./types";
 
-type Page = "today" | "saved" | "following" | "activity" | "settings" | "threads" | "review" | "ideas" | "deadlines" | "more";
+type Page = "today" | "saved" | "following" | "activity" | "settings" | "threads" | "review" | "compare" | "ideas" | "deadlines" | "more";
 type Screen = { name: Page; termId?: number; ideaStory?: number } | { name: "story"; id: number; back: Page };
 
 const NAV: { id: Page; label: string; icon: ReactNode }[] = [
   { id: "today", label: "Today", icon: <IconList /> },
   { id: "saved", label: "Saved", icon: <IconBookmark /> },
+  { id: "threads", label: "Threads", icon: <IconGitBranch /> },
   { id: "following", label: "Following", icon: <IconRss /> },
   { id: "settings", label: "Settings", icon: <IconSettings /> },
 ];
@@ -40,6 +42,7 @@ const BACK_LABEL: Record<Page, string> = {
   activity: "Activity",
   threads: "Threads",
   review: "Review",
+  compare: "Compare",
   ideas: "Ideas",
   deadlines: "Deadlines",
   more: "More",
@@ -146,7 +149,9 @@ export default function App() {
   } else if (screen.name === "following") {
     body = <Following key={screen.termId ?? "all"} termId={screen.termId} />;
   } else if (screen.name === "threads") {
-    body = <Threads />;
+    body = <Threads onOpen={openStory} onCompare={() => go("compare")} />;
+  } else if (screen.name === "compare") {
+    body = <Compare onBack={() => go("threads")} />;
   } else if (screen.name === "review") {
     body = <Review onOpen={openStory} />;
   } else if (screen.name === "ideas") {

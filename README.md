@@ -21,6 +21,7 @@ Use `ui --large` for the wider window. The checkout includes the compiled interf
 
 - **Today** shows ranked stories by day and has a separate list of important stories. Create interest profiles under **Settings → Reading and review**, add optional arXiv seed papers and use Like or Dislike to refine your briefing. Catch up shows unread stories from while you were away.
 - **Saved** groups stories into Now, This week and Someday. Add a short note about why you saved each one.
+- **Threads** organizes research by keywords and arXiv seed papers. Build a related-work board, compare two to four papers with available metadata, and export citations as BibTeX. Paper details show source links and abstract-backed quotes when available.
 - **Review** combines your takeaways and the glossary terms you open, with up to five review cards per day and a weekly reflection.
 - **Ideas** links notes to stories and exports them to Obsidian. **Deadlines** shows conference submission dates from CCFDDL and exports selected events as `.ics`. Both screens are under **More** in the compact window.
 - **Following** manages topics, sources and the glossary. **Activity** shows what each source brought in, recent runs and the kill switch.
@@ -38,7 +39,7 @@ The app collects, ranks and writes a digest without keys. Configure Gemini or Gr
 
 For summaries, obtain a Gemini or Groq key. Optional Keenable, GitHub and Hugging Face credentials use the provider names `keenable`, `github` and `hf`. [Google AI Studio](https://aistudio.google.com/apikey) · [Groq Console](https://console.groq.com/keys)
 
-If Credential Manager is unavailable, use an environment variable or a private `.env` file in the checkout or data folder. The recognized variables are `GEMINI_API_KEY`, `GROQ_API_KEY`, `KEENABLE_API_KEY`, `GITHUB_TOKEN` and `HF_TOKEN`. Keep that file out of Git. Packaged executables read the data folder’s `.env`.
+If Credential Manager is unavailable, use an environment variable or a private `.env` file in the checkout or data folder. The recognized variables are `GEMINI_API_KEY`, `GROQ_API_KEY`, `KEENABLE_API_KEY`, `GITHUB_TOKEN`, `HF_TOKEN` and `SEMANTIC_SCHOLAR_API_KEY`. The Semantic Scholar key is optional and helps when the public API limits access to paper metadata. Keep that file out of Git. Packaged executables read the data folder’s `.env`.
 
 ## Commands and data
 

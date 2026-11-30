@@ -255,6 +255,50 @@ class _Run:
             self.status_writer.update(usage=dict(outcome.usage))
         return outcome
 
+    def scholar(self, gateway: HttpGateway) -> None:
+        """Look up details of newly collected arXiv papers (Semantic Scholar, Hugging Face)."""
+        from agentware.scholar.service import ScholarService
+
+        service = ScholarService(
+            gateway, conn=self.conn, clock=self.deps.clock, sleep=self.killswitch.sleep
+        )
+        result = service.sync()
+        self.counts["papers_found"] = result.found
+        for problem in result.problems:
+            self.trace.emit("scholar", "error", message=problem)
+        from agentware.keys import load_keys
+        from agentware.summarize.paper_card import PaperCardWriter
+
+        cards = PaperCardWriter(
+            self.conn,
+            http=gateway,
+            trace=self.trace,
+            killswitch=self.killswitch,
+            settings=self.settings,
+            keys=load_keys(),
+            now=self.deps.clock(),
+        ).run()
+        self.counts["paper_cards"] = cards.written
+        self.thread_links(gateway)
+
+    def thread_links(self, gateway: HttpGateway) -> None:
+        """References and citations of papers in the reader's threads (Semantic Scholar)."""
+        from agentware.keys import get_key
+        from agentware.scholar.graph import GraphClient
+        from agentware.scholar.limiter import RateLimiter
+        from agentware.scholar.service import S2_GAP_S, S2_KEY_NAME
+        from agentware.threads.service import refresh_links
+
+        graph = GraphClient(
+            gateway,
+            RateLimiter(S2_GAP_S, sleep=self.killswitch.sleep),
+            api_key=get_key(S2_KEY_NAME),
+        )
+        result = refresh_links(self.conn, graph, self.deps.clock())
+        self.counts["thread_papers_linked"] = result.papers
+        for problem in result.problems:
+            self.trace.emit("scholar", "error", message=problem)
+
     def maintenance(self, now: datetime) -> None:
         queue.purge(self.conn, now)
         trim_history(self.conn, now)
@@ -553,6 +597,10 @@ def _cycle(run: _Run, gateway: HttpGateway, *, only: set[str] | None, sources_on
         if reranked is not None:
             processed.ranked = reranked
             run.counts["stories"] = len(reranked)
+
+    if not run.dry_run:
+        run.killswitch.check()
+        run.isolated("scholar", lambda: run.scholar(gateway))
 
     run.killswitch.check()
     run.isolated("maintenance", lambda: run.maintenance(now))

@@ -165,6 +165,7 @@ export function SettingsPage({ onRunSetup, onActivity }: { onRunSetup: () => voi
           <TextList>
             <TextListItem>Requests to public news sources (RSS feeds, Hacker News, GitHub, arXiv, Hugging Face).</TextListItem>
             <TextListItem>Public news text to Google Gemini or Groq, only when summaries are on.</TextListItem>
+            <TextListItem>Public arXiv paper ids to Semantic Scholar and Hugging Face, to look up code links and citations.</TextListItem>
             <TextListItem>Public article links to Keenable, only when its key is set.</TextListItem>
             <TextListItem>A public CCFDDL calendar download for conference deadlines.</TextListItem>
           </TextList>
