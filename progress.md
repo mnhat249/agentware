@@ -34,6 +34,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 14:27 UTC — "Merge everything into dev"
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** `origin/dev` `e6d7d85` and all teammate work already in local `dev`. User chose to keep the 4 duplicate branches (`backup/dev-wave2`, T05-r2, T07, T14) unmerged. Committed 20 real run traces to `dev` (`67c04b4`, unedited, includes the run with the database error); the trace of the still-running `serve` is left untracked. Not pushed.
+- **Files changed:** `traces/*.jsonl`, `progress.md`
+- **Tests run:** trace scan → 0 key-shaped strings, 0 Windows user paths, 0 email addresses. No code changed since 829 passed.
+- **Open issues:** the UI settings now have `interval_min = 1440`: next scheduled run is 2026-12-01 14:16 UTC (after the freeze), so a second scheduled `serve` run needs a shorter interval. `main` still has no code.
+- **Next:** user decides on pushing `dev` / merging into `main`.
+
 ### 2026-11-30 14:15 UTC — "Merge everything into dev, run the complete app (API keys, new UI)"
 - **Models/agents:** Sonnet 5.5 (main session)
 - **Done:** merged `origin/dev` `e6d7d85` (S07b new reader flow) into local `dev` with arXiv → `fd97fb4` (only `progress.md` conflicted; both sides kept). Not merged: our duplicate wave 2 (`backup/dev-wave2`, T05-r2, T07, T14). Started `serve` and the new UI from `dev` with `AGENTWARE_HOME=D:\study\vibe sth\agentware-data`. Not pushed.
