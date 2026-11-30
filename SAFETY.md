@@ -129,7 +129,7 @@ Blocked egress shows up as `event = error`, `decision = egress_blocked`.
 |---|---|---|
 | Public news text (titles, feed text, up to 4,000 characters of article text per story) | Google Gemini, then Groq | Only when you set a key. **On Gemini's free tier, Google may use the content to improve its products.** Do not point the agent at private sources |
 | Public article URLs | Keenable (`api.keenable.ai`) | Article text step; keyless without a key, keyed with one (usage capped at 90,000 per month in code) |
-| Plain GET requests with a project User-Agent | The source sites (GitHub, Hugging Face, Hacker News, Bluesky, RSS hosts, and article pages for the local fallback) | Every collect step; they see your IP address |
+| Plain GET requests with a project User-Agent | The source sites (arXiv, GitHub, Hugging Face, Hacker News, Bluesky, RSS hosts, and article pages for the local fallback) | Every collect step; they see your IP address |
 | API key (in a request header) | Only the provider it belongs to | With each request to that provider |
 
 Nothing else is sent: no digest, no database content, no files. Toasts stay on your machine. Telemetry: none.

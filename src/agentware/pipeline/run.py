@@ -26,6 +26,7 @@ from agentware.trace.writer import TraceSink
 # Which source gives a cluster its display title (higher wins).
 AUTHORITY = {
     "rss": 5,
+    "arxiv": 4,
     "hf_papers": 4,
     "hf_models": 4,
     "github_search": 3,

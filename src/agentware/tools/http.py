@@ -158,6 +158,13 @@ class _Attempt:
 
 # --- gateway ------------------------------------------------------------------------
 
+# Hosts whose terms set a minimum time between requests (arXiv: one every 3 s).
+MIN_RETRY_INTERVAL_S: Mapping[str, float] = {"export.arxiv.org": 3.0}
+
+
+def _min_retry_interval(url: str) -> float:
+    return MIN_RETRY_INTERVAL_S.get(httpx.URL(url).host, 0.0)
+
 
 class HttpGateway:
     def __init__(
@@ -344,7 +351,8 @@ class HttpGateway:
                     break
                 if attempt == self._retries:
                     break
-                self._sleep(self._delay(attempt, outcome.retry_after_s))
+                delay = self._delay(attempt, outcome.retry_after_s)
+                self._sleep(max(delay, _min_retry_interval(full_url)))
         except KillSwitchTriggered as exc:
             self._emit(source, step, full_url, conditional, attempts, started, error=exc, tool=tool)
             raise

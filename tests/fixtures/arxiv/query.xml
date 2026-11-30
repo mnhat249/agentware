@@ -1,0 +1,162 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/uwcrdAlDuqn46DDA/XmBzJpgXv8</id>
+  <title>arXiv Query: search_query=cat:cs.AI OR cat:cs.CL OR cat:cs.CV OR cat:cs.LG&amp;id_list=&amp;start=0&amp;max_results=100</title>
+  <updated>2026-11-30T13:50:07Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=cat:cs.AI+OR+(cat:cs.CL+OR+(cat:cs.CV+OR+cat:cs.LG))&amp;start=0&amp;max_results=100&amp;id_list=" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>100</opensearch:itemsPerPage>
+  <opensearch:totalResults>632557</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/2611.37957v1</id>
+    <title>MultiVerse: A Trustworthy Tool-Use Benchmark for Real-World Task Delegation under Harnesses</title>
+    <updated>2026-11-27T18:59:57Z</updated>
+    <link href="https://arxiv.org/abs/2611.37957v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2611.37957v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>As agents improve, users delegate increasingly complex tasks involving sequences of tool calls across multiple services. These requests are often incomplete or constrained, requiring agents to ask for clarification or follow instructions that change how they ordinarily use tools and communicate. Moreover, users often make requests through end-user harnesses, such as Hermes and OpenClaw, which change how models act. Therefore, a tool-use benchmark for such tasks must use realistic service interfaces, support multi-turn user interaction, assess instruction-based behavioral steering, and compare models across harnesses. Trustworthy evaluation also requires distinguishing agent failures from errors introduced by the infrastructure, harness integrations, user simulators, or verifiers. We present MultiVerse, a benchmark for cross-service delegation that simulates 35 real-world services with 809 tools in a self-contained sandbox. Its tasks include behavioral instructions and multi-turn settings that test whether agents seek missing information from a reticent user simulator. We compare nine proprietary and three open-weight models on the same tasks under one bare harness (a simple loop) and four end-user harnesses. The strongest model-harness pair achieves a mean success rate of 70.0%, compared with 52.4% with an open-weight model. Instruction-following weaknesses differ across constraints and models. Agents struggle to obtain user-held information: in the multi-turn setting, 29.5% of attempts end without the agent consulting the user for information needed to solve the task. No harness is consistently best. On average, end-user harnesses perform nearly identically to the bare harness, despite large gains and losses for particular model-harness-setting combinations. MultiVerse enables the community to reliably test agent improvements in the various aspects that matter in real-world tool use.</summary>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2026-11-27T18:59:57Z</published>
+    <arxiv:comment>Project page: https://multiverse-benchmark.com</arxiv:comment>
+    <arxiv:primary_category term="cs.AI"/>
+    <author>
+      <name>Sohee Yang</name>
+    </author>
+    <author>
+      <name>Selcuk Gun</name>
+    </author>
+    <author>
+      <name>Nora Kassner</name>
+    </author>
+    <author>
+      <name>Rafael Mosquera-Gómez</name>
+    </author>
+    <author>
+      <name>Minsuk Chang</name>
+    </author>
+    <author>
+      <name>Yennie Jun</name>
+    </author>
+    <author>
+      <name>Yuan Shangguan</name>
+    </author>
+    <author>
+      <name>Julie Liu</name>
+    </author>
+    <author>
+      <name>Idan Heimlich Shtacher</name>
+    </author>
+    <author>
+      <name>Michele Bevilacqua</name>
+    </author>
+    <author>
+      <name>Yang Song</name>
+    </author>
+    <author>
+      <name>Abhijit Rao</name>
+    </author>
+    <author>
+      <name>Sun Jae Lee</name>
+    </author>
+    <author>
+      <name>Eric Zhu</name>
+    </author>
+    <author>
+      <name>Chenmei Li</name>
+    </author>
+    <author>
+      <name>Palak Jain</name>
+    </author>
+    <author>
+      <name>Abhirut Gupta</name>
+    </author>
+    <author>
+      <name>Jifan Zhu</name>
+    </author>
+    <author>
+      <name>Shashi Narayan</name>
+    </author>
+    <author>
+      <name>Stephan Lee</name>
+    </author>
+    <author>
+      <name>Prateek Kolhar</name>
+    </author>
+    <author>
+      <name>Anirudha Rayasam</name>
+    </author>
+    <author>
+      <name>Xiaowei Li</name>
+    </author>
+    <author>
+      <name>Kurt Bollacker</name>
+    </author>
+    <author>
+      <name>Peter Mattson</name>
+    </author>
+    <author>
+      <name>Mor Geva</name>
+    </author>
+    <author>
+      <name>Max Bartolo</name>
+    </author>
+    <author>
+      <name>Sebastian Riedel</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2611.37956v1</id>
+    <title>4EVER: Efficient and Exact Rendering for Volumetric Video with 4D Ellipsoids</title>
+    <updated>2026-11-27T18:59:54Z</updated>
+    <link href="https://arxiv.org/abs/2611.37956v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2611.37956v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Dynamic scene reconstruction methods based on 4D Gaussians suffer from popping, aliasing, and flickering because they inherit the rasterizer approximations of 3D Gaussian Splatting (3DGS). They project primitives instead of integrating them along the ray, blend them in a per-view global order, and sample them without regard to the pixel footprint or the frame rate. Exact Volumetric Ellipsoid Rendering (EVER) removes the first two approximations for static scenes, but it requires a ray tracer, and its hard-edged primitives represent fire and smoke poorly. We present 4EVER, which builds on the observation that exact rendering is affordable in a rasterizer if it is limited to where it matters. First, to render every frame exactly, we represent the scene with 4D ellipsoids, whose temporal slices are 3D ellipsoids, and give them soft Epanechnikov edges and anti-aliasing in space and time. Second, to render in real time, our rasterizer integrates the nearest primitives of every pixel exactly, including their overlap, and blends the remainder in a per-tile depth order, and we regularize our models to concentrate the opacity in the nearest primitives. Third, to capture fast motion, we initialize moving content densely with velocities and give every primitive its own optimizer clock, so that short-lived primitives do not fade out between their observations. On established benchmarks, 4EVER reduces mean squared error over prior art by more than 10% on average, both on full frames and in moving regions. Complemented by a controlled comparison with 4D Gaussians and a WebGL viewer for mobile devices, 4EVER makes exact rendering practical for volumetric video.</summary>
+    <category term="cs.CV" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.GR" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2026-11-27T18:59:54Z</published>
+    <arxiv:comment>Project page: https://fhahlbohm.github.io/4ever</arxiv:comment>
+    <arxiv:primary_category term="cs.CV"/>
+    <author>
+      <name>Florian Hahlbohm</name>
+    </author>
+    <author>
+      <name>Linus Franke</name>
+    </author>
+    <author>
+      <name>Vladislav Golyanik</name>
+    </author>
+    <author>
+      <name>Martin Eisemann</name>
+    </author>
+    <author>
+      <name>Marcus Magnor</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2611.37955v1</id>
+    <title>Grounded in Imagination: Belief-Guided Embodied Task Planning in Uncertain, Dynamic Environments</title>
+    <updated>2026-11-27T18:59:52Z</updated>
+    <link href="https://arxiv.org/abs/2611.37955v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2611.37955v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>A robot in a household faces heterogeneous uncertainty: unknown object locations, unstated arrangement preferences, and a housemate who might move things by unclear habits. Such settings require planning that is grounded in imagination: driven not only by the observed state, but also by beliefs about task-relevant unknowns. This leads to two challenges: identifying and representing the task-relevant unknowns among the unbounded possibilities of an open world and revising them from new observations. To address these challenges, we propose BeliefAct, an LLM-based planning framework that identifies and represents task-relevant beliefs as free-form questions with probability-weighted answers, a representation that generalizes beyond a fixed set. To facilitate belief updates, it pairs each hypothesis with a test action that would settle it and the outcome expected if it holds, and updates hypothesis weights by comparing these predictions against subsequent observations. To systematically test planning under heterogeneous uncertainty, we introduce DUET-Bench, a benchmark built on BEHAVIOR-1K with eight household task families, where the initial configuration, the goal interpretation, or an external process is uncertain. On DUET-Bench, BeliefAct achieves the highest overall success rate of 86.7%, the fewest rounds at 61.4 versus 65.3-71.7 for baselines, and the lowest interaction cost of 169.7 m. Under a tighter 60-round budget, it completes 75.0% of episodes versus 65.0-67.5% for all four baselines. Qualitative analysis finds that on dynamic tasks, round savings emerge after the robot first observes an external change, highlighting the role of evidence-driven belief revision. It also transfers to two-agent Communicative Watch-and-Help, maintaining 100% completion with the fewest steps and shortest travel distance.</summary>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.RO" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2026-11-27T18:59:52Z</published>
+    <arxiv:primary_category term="cs.AI"/>
+    <author>
+      <name>Anqi Li</name>
+    </author>
+    <author>
+      <name>Yijia Weng</name>
+    </author>
+    <author>
+      <name>Yang You</name>
+    </author>
+    <author>
+      <name>Yining Hong</name>
+    </author>
+    <author>
+      <name>Leonidas Guibas</name>
+    </author>
+  </entry>
+</feed>
