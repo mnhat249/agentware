@@ -9,13 +9,16 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 APP_NAME = "Agentware"
 
 
 def repo_root() -> Path | None:
-    """The source checkout this package runs from, or None when installed elsewhere."""
+    """The source checkout this package runs from, or None when installed or frozen."""
+    if getattr(sys, "frozen", False):
+        return None
     candidate = Path(__file__).resolve().parents[2]
     if (candidate / "pyproject.toml").is_file() and (candidate / "src" / "agentware").is_dir():
         return candidate
