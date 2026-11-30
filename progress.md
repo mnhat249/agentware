@@ -37,7 +37,8 @@
 - **Models/agents:** Opus 5.5 (main session); UI rules from the S06 skills (impeccable, ui-ux-pro-max, Vercel web-design-guidelines, ux-flow-designer) via UX-FLOWS §5; axe-core for accessibility.
 - **Done:** Onboarding (UC-001, Start first run starts the agent and requests a run), **Start agent** action and `agent_off` state when no `serve` process is alive (bridge, spawns `agentware serve` once), glossary terms in the story text open the term, Open original, Feed empty states (all read / no match + Clear filters / no stories + Run now), Run monitor "Open feed" when the run ends, header shows the kill switch, large window (SDS Navigation rail + list and story side by side), tabular numerals, reduced motion. axe-core found 2 contrast failures (secondary text on the page background 4.3:1; SDS danger button 3.6:1) → fixed by remapping to other SDS tokens. `docs/ui/DESIGN.md` (spec + Figma→code map in place of Code Connect) and `docs/ui/DESIGN_REVIEW.md`. Code Connect: blocked (Figma Starter, View seat, MCP call limit).
 - **Tests run:** `ruff check` → All checks passed · `mypy src` → no issues in 79 files · `pytest -q` → 749 passed, 2 skipped · `npm run typecheck` → OK · `npm run build` → OK · `npx playwright test` (Edge, light + dark, compact + large, axe-core WCAG 2.1 AA) → 20 passed.
-- **Open:** your review of the app / screenshots (S07 human gate); tray state of the kill switch (S08). Not pushed.
+- **Open:** your review of the app / screenshots (S07 human gate); tray state of the kill switch (S08).
+- **Pushed:** `1abbd2b` to `origin/s06-ui` (your OK).
 
 ### 2026-11-30 11:45 UTC — Push + S07 T06 screen tests
 - **Models/agents:** Opus 5.5 (main session)
