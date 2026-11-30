@@ -545,3 +545,99 @@ def test_retry_on_429_can_be_turned_off(killswitch: KillSwitch) -> None:
     with pytest.raises(RateLimitedError):
         gw.get("https://example.com", source="t")
     assert len(seen) == 5  # default: retried (1 + 3 retries) after the first call
+
+
+# --- POST (S04) goes through the same guarded request path (M01 merge) -----------------
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent"
+
+
+def test_post_never_follows_redirects(killswitch: KillSwitch, fake_trace: FakeTrace) -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(302, headers={"Location": "https://example.com/elsewhere"})
+
+    gw = _gateway(handler, killswitch, fake_trace)
+    with pytest.raises(HttpStatusError) as info:
+        gw.post(GEMINI_URL, source="gemini", json_body={"a": 1})
+    assert info.value.status == 302
+    assert seen == [GEMINI_URL]  # the redirect target was never requested
+
+
+def test_post_hostname_resolving_to_private_address_refused(
+    killswitch: KillSwitch, fake_trace: FakeTrace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    calls: list[int] = []
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("10.1.2.3", 0))])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(200, json={})
+
+    gw = _gateway(handler, killswitch, fake_trace, resolve_hosts=True)
+    with pytest.raises(BlockedUrlError):
+        gw.post(GEMINI_URL, source="gemini", json_body={"a": 1})
+    assert calls == []
+    event = fake_trace.events[-1]
+    assert event["tool"] == "http.post" and event["output"]["error"] == "BlockedUrlError"
+
+
+def test_post_trace_has_no_body_or_headers(killswitch: KillSwitch, fake_trace: FakeTrace) -> None:
+    gw = _gateway(lambda r: httpx.Response(200, json={"ok": True}), killswitch, fake_trace)
+    result = gw.post(
+        GEMINI_URL,
+        source="gemini",
+        json_body={"prompt": "BODY-MARKER"},
+        headers={"x-goog-api-key": "HEADER-MARKER"},
+    )
+    assert result.json() == {"ok": True}
+    event = fake_trace.events[-1]
+    assert event["tool"] == "http.post" and event["output"]["status"] == 200
+    dumped = repr(fake_trace.events)
+    assert "BODY-MARKER" not in dumped and "HEADER-MARKER" not in dumped
+
+
+def test_post_respects_kill_switch(killswitch: KillSwitch, fake_trace: FakeTrace) -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(200)
+
+    gw = _gateway(handler, killswitch, fake_trace)
+    killswitch.stop()
+    with pytest.raises(KillSwitchTriggered):
+        gw.post(GEMINI_URL, source="gemini", json_body={})
+    assert calls == []
+
+
+def test_post_429_raised_at_once_with_body(killswitch: KillSwitch) -> None:
+    calls: list[int] = []
+    sleeps = Sleeps()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, text='{"quota": "day"}')
+
+    gw = _gateway(handler, killswitch, sleep=sleeps)
+    with pytest.raises(HttpStatusError) as info:
+        gw.post(GEMINI_URL, source="gemini", json_body={})
+    assert info.value.status == 429 and "quota" in info.value.body
+    assert calls == [1] and sleeps.calls == []
+
+
+def test_post_5xx_is_retried(killswitch: KillSwitch) -> None:
+    replies = iter([httpx.Response(503), httpx.Response(200, json={"ok": 1})])
+    gw = _gateway(lambda r: next(replies), killswitch)
+    result = gw.post(GEMINI_URL, source="gemini", json_body={})
+    assert result.attempts == 2
+
+
+def test_post_invalid_url_is_invalid_url_error(killswitch: KillSwitch) -> None:
+    gw = _gateway(lambda r: httpx.Response(200), killswitch)
+    with pytest.raises(InvalidUrlError):
+        gw.post("https://exa\x00mple.com/", source="gemini", json_body={})

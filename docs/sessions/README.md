@@ -31,8 +31,8 @@ One file per Claude Code session. The master plan is [`../PLAN.md`](../PLAN.md).
 |---|---|---|
 | S01 | [Foundations](S01-foundations.md) | done, committed on `s01-foundations` (2026-11-30) |
 | S02 | [Collectors](S02-collectors.md) | done, committed on `s02-collectors` (2026-11-30) |
-| S03 | [Merge, filter, fields, rank, retention](S03-pipeline.md) | done on `s03-pipeline`, not committed (2026-11-30) |
-| S04 | [Article text (Keenable) + English summaries + glossary growth](S04-summaries.md) | not started |
+| S03 | [Merge, filter, fields, rank, retention](S03-pipeline.md) | done, committed on `s03-pipeline` (2026-11-30) |
+| S04 | [Article text (Keenable) + English summaries + glossary growth](S04-summaries.md) | done on `s04-summaries` (2026-11-30); live Gemini smoke test pending |
 | S05 | [Agent loop, safety, digest, Trap Pack](S05-agent-loop.md) | not started |
 | S06 | [UI design in Figma + app API](S06-ui-design-figma.md) | not started |
 | S07 | [UI build](S07-ui-build.md) | blocked by S06 |

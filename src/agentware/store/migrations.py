@@ -9,7 +9,10 @@ from __future__ import annotations
 import sqlite3
 from importlib import resources
 
-MIGRATIONS: tuple[tuple[int, str], ...] = ((1, "schema.sql"),)
+MIGRATIONS: tuple[tuple[int, str], ...] = (
+    (1, "schema.sql"),
+    (2, "0002_article_cache.sql"),
+)
 LATEST_VERSION = MIGRATIONS[-1][0]
 
 
