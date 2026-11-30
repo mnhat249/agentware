@@ -2,11 +2,16 @@
 __pycache__/
 *.pyc
 node_modules/
+.venv/
+*.egg-info/
+build/
+dist/
+.venv-build/
+traces/
 
 # local only
 solution.txt
 .env.*
-!.env.example
 .claude/
 .verify-*/
 .pytest_cache/

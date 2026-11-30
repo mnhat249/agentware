@@ -1,0 +1,9 @@
+# Job posts.
+\b(we'?re|we are|now|is|are) hiring\b
+^hiring\b
+\[hiring\]
+\bwho is hiring\b
+\bjob (openings?|opportunit(y|ies)|postings?)\b
+\bjoin our team\b
+\bapply now\b
+\binternships?\b

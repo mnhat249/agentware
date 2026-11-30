@@ -1,0 +1,7 @@
+# Spam and likely malware-distribution repos: "portable / standalone Windows 10/11 x64"
+# re-packs of popular AI tools, cracks and key generators. These are often star-farmed, so
+# they can pass the popularity gate; drop them by shape instead.
+^(?=[\s\S]*\bwindows ?1[01]\b)(?=[\s\S]*\b(x64|standalone|portable|installer|plugin)\b)
+\b(crack(ed)?|keygen|serial keys?|license keys?|activation keys?|full version free)\b
+\bfree download\b
+\b(free|unlimited) (robux|v-?bucks|followers)\b

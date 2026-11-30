@@ -1,0 +1,11 @@
+# Courses and paid learning. "A course of ..." in a paper title must NOT match.
+\bfree (online )?course\b
+\b(online|crash|video|full|complete|paid) course\b
+\bcourse (on|in|for|about) \b
+\bmasterclass\b
+\bbootcamp\b
+\bcohort[- ]based\b
+\benroll (now|today)\b
+\bcertification (course|program|exam)\b
+\b(udemy|coursera|skillshare)\b
+\blearn \w+ in \d+ (days|hours|minutes)\b

@@ -1,0 +1,79 @@
+# AI terms. An item from a general source (Hacker News, Bluesky, custom feeds) must match at
+# least one STRONG term to count as AI news. Matching only WEAK terms marks it "ambiguous"
+# (kept, and classified cheaply by the summarizer in S04). Matching nothing drops it as
+# off_topic. Sources that are AI-only (HF, lab blogs, AINews, GitHub AI topics) skip this.
+[strong]
+\bllms?\b
+\blarge language models?\b
+\blanguage models?\b
+\bfoundation models?\b
+\b(chat)?gpt[- ]?\d*(\.\d+)?o?\b
+\bclaude\b
+\bgemini\b
+\bllama\b
+\bmistral\b
+\bqwen\b
+\bdeepseek\b
+\bopenai\b
+\banthropic\b
+\bdeepmind\b
+\bhugging ?face\b
+\btransformers?\b
+\bdiffusion\b
+\bneural (net(work)?s?|networks?)\b
+\bmachine learning\b
+\bdeep learning\b
+\breinforcement learning\b
+\brlhf\b
+\bfine[- ]?tun(e|ed|ing)\b
+\bembeddings?\b
+\b(rag|retrieval[- ]augmented)\b
+\bchatbots?\b
+\bagentic\b
+\bai agents?\b
+\bmulti[- ]agent\b
+\bmultimodal\b
+\bvision[- ]language\b
+\btext[- ]to[- ](image|video|speech)\b
+\bspeech recognition\b
+\bcomputer vision\b
+\bnlp\b
+\bprompt(s|ing)? (engineering|injection)\b
+\btokeni[sz]ers?\b
+\bquantiz(ation|ed|e)\b
+\blora\b
+\bgguf\b
+\bvllm\b
+\bollama\b
+\bpytorch\b
+\btensorflow\b
+\bmodel context protocol\b
+\bmcp servers?\b
+\bcopilot\b
+\binference (server|engine|speed|cost)s?\b
+\bopen[- ]weights?\b
+\bbenchmarks? (for|of) (llms?|models|agents)\b
+\bartificial intelligence\b
+\bgenai\b
+\bgenerative ai\b
+\bvlms?\b
+\brobot learning\b
+\bpost[- ]training\b
+\bpre[- ]training\b
+\bchain[- ]of[- ]thought\b
+\binterpretab(le|ility)\b
+\b(opus|sonnet|haiku|fable) \d(\.\d+)?\b
+\bai (progress|research|safety|labs?|models?|race|agents?|coding|plan|alignment)\b
+\brl (infrastructure|training|environments?)\b
+\bcoding agents?\b
+[weak]
+\brl\b
+\bai\b
+\bmodels?\b
+\bagents?\b
+\bgpus?\b
+\bml\b
+\bbots?\b
+\binference\b
+\bautomation\b
+\btraining\b

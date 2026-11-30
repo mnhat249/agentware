@@ -1,0 +1,6 @@
+# Webinars and event marketing.
+\bwebinars?\b
+\bregister (now|today|here)\b
+\bjoin us live\b
+\bsave your (seat|spot)\b
+\bvirtual (event|summit)\b
