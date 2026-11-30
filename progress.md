@@ -34,6 +34,13 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 13:40 UTC — Merge every unmerged branch into `dev`
+- **Models/agents:** Opus 5.5 (main session)
+- **Done:** local `dev` from `origin/dev` (741a754). `s06-ui` fast-forwarded (it already contains `s05-agent-loop` = `claude/s05-completion-3c4a3e` @ 4088b5f, S06, S07); then `origin/s08-desktop` merged (`a6bc0a6`). Conflicts: `pyproject.toml` (kept both `ui` and `build` extras), `cli.py` (kept both `ui` and `keys` commands), `docs/sessions/README.md` and this file (kept the newest rows of both sides and every log entry).
+- **Secret check:** your working `.env.example` (real key) was put in a local stash (`stash@{0}`, never committed or pushed); the merged `.env.example` is S08's template, identical to `origin/s08-desktop`, no key pattern.
+- **Tests run:** `ruff format --check` / `ruff check` → pass · `mypy src` → no issues in 80 files · `pytest -q` → 801 passed, 2 skipped, **1 failed**: `test_kill_switch_demo_stops_a_slow_run_within_2s` (budget 2 s + 1.5 s for starting `agentware stop`). It fails the same way on `s06-ui` and on `origin/s08-desktop` alone right now: `python -m agentware --help` takes ~2.6 s to start on this machine (CPU 6%), so it is the machine, not the merge (the full suite passed at 13:00).
+- **Not pushed** (asks first).
+
 ### 2026-11-30 13:00 UTC — S07 completed (all screens, large window, accessibility)
 - **Models/agents:** Opus 5.5 (main session); UI rules from the S06 skills (impeccable, ui-ux-pro-max, Vercel web-design-guidelines, ux-flow-designer) via UX-FLOWS §5; axe-core for accessibility.
 - **Done:** Onboarding (UC-001, Start first run starts the agent and requests a run), **Start agent** action and `agent_off` state when no `serve` process is alive (bridge, spawns `agentware serve` once), glossary terms in the story text open the term, Open original, Feed empty states (all read / no match + Clear filters / no stories + Run now), Run monitor "Open feed" when the run ends, header shows the kill switch, large window (SDS Navigation rail + list and story side by side), tabular numerals, reduced motion. axe-core found 2 contrast failures (secondary text on the page background 4.3:1; SDS danger button 3.6:1) → fixed by remapping to other SDS tokens. `docs/ui/DESIGN.md` (spec + Figma→code map in place of Code Connect) and `docs/ui/DESIGN_REVIEW.md`. Code Connect: blocked (Figma Starter, View seat, MCP call limit).
