@@ -169,3 +169,21 @@ test.describe("large window", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test("paper card: quotes, not-stated fields, self-check, abstract", async ({ page }) => {
+  const errors = await open(page);
+  await tab(page, "Saved").click();
+  await page.getByRole("button", { name: /Supercharging transformer residual connections/ }).click();
+  await expect(page.getByRole("heading", { name: "About this paper" })).toBeVisible();
+  await expect(page.getByText("GatedRes adds a learned gate to each residual path.")).toBeVisible();
+  await expect(page.getByText("Not stated in the abstract.").first()).toBeVisible();
+  await expect(page.getByText("Know these first")).toBeVisible();
+  await page.getByRole("button", { name: "Show the answer" }).click();
+  await expect(page.getByText("A learned gate on each residual path.")).toBeVisible();
+  await page.getByText("Show the abstract").click();
+  await expect(page.locator(".paper-abstract").getByText(/is tested on language modelling/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^PDF/ })).toBeVisible();
+  await shot(page, "paper-card");
+  await noDevWords(page, "paper-card");
+  expect(errors).toEqual([]);
+});

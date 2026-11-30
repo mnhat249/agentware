@@ -34,6 +34,13 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — DEPTH-PLAN Track 1, task 3: paper card with checked quotes
+- **Models/agents:** Sonnet (direct)
+- **Done:** F6 paper card (problem, method, data, results, limitations + links from APIs), F7 quote check in code (`summarize/quotes.py`: a field is kept only if its quote is a normalised substring of title+abstract; text with links, markup, instructions or "not stated" is dropped; empty card stored when nothing survives or the abstract looks like an injection, with no LLM request), F9 "Know these first" from glossary mentions (no LLM), F10 self-check questions (answer hidden until clicked, with quote). `summarize/paper_card.py` writes one JSON-mode card per paper (max 20/day, shares the provider chain and daily budget), run step after `scholar`; `store/paper_cards.py` + migration `0005_paper_cards.sql`; bridge `paper_card` / `open_paper_link` (only links the card lists); `PaperCard.tsx` shows "AI-written, from the abstract", quote under each line, "Not stated in the abstract", abstract one click away.
+- **Not done:** F8 key-question index and F11 level toggle (P2/P3); "new to you" on prerequisites needs open-tracking from Track 2; no live LLM call was made (fake provider in tests); "not stated" decision is by quote check only, not a faithfulness score.
+- **Tests:** `tests/scholar/test_paper_card.py` (quote variants, made-up quote dropped, links/markup/injection dropped, no `http` in output, injected abstract = no request, daily cap, safety block, prerequisites); ruff/mypy clean; pytest 856 passed / 2 skipped; typecheck OK; Playwright 18/18.
+- **Next:** Track 1 task 4, threads + follow authors + earlier/later.
+
 ### 2026-11-30 — DEPTH-PLAN Track 1, task 2: `scholar/` layer
 - **Models/agents:** Sonnet (direct)
 - **Done:** `scholar/` package: `RateLimiter` (injected clock/sleep), Semantic Scholar batch client (TLDR, counts, venue, BibTeX, authors; optional `SEMANTIC_SCHOLAR_API_KEY` header), Hugging Face client (code repo, models, datasets; GET only; https-only links), `ScholarService.sync()` (30 papers/run, links fetched once per paper, counts refreshed every 3 days, misses cached 24 h, 429 reported not raised); `store/papers.py` holds all SQL; run step `scholar` after summarize (skipped on dry run, isolated so a failure never fails the run); `scholar_status` bridge + `ScholarSettings` (paper count, key yes/no, never the key); Settings "what leaves this computer" mentions it.

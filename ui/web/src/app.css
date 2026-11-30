@@ -481,3 +481,38 @@ body {
     transition: none;
   }
 }
+
+/* Paper card (depth plan F6-F10) */
+.paper-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-200, 8px);
+  padding-block: var(--space-300, 12px);
+}
+.paper-fields {
+  display: grid;
+  gap: var(--space-200, 8px);
+  margin: 0;
+}
+.paper-fields dd,
+.paper-fields dt {
+  margin: 0;
+}
+.paper-quote summary,
+.paper-abstract summary {
+  cursor: pointer;
+}
+.paper-quote blockquote {
+  margin: 4px 0 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid currentColor;
+  opacity: 0.8;
+}
+.paper-prereq ul {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.paper-questions {
+  display: grid;
+  gap: var(--space-200, 8px);
+}

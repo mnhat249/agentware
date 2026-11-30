@@ -11,7 +11,7 @@ from agentware.app import monitor
 from agentware.app.serialize import jsonable
 from agentware.keys import get_key
 from agentware.scholar.service import S2_KEY_NAME
-from agentware.store import papers, repo
+from agentware.store import paper_cards, papers, repo
 from agentware.ui.bridge import Bridge, JsonDict
 
 UPDATES_PER_SOURCE = 10
@@ -53,6 +53,47 @@ class PaperBridgeMixin(Bridge):
             for r in monitor.list_runs(limit=12)
         ]
         return {"status": status, "now": now, "updates": updates, "history": history}
+
+    def paper_card(self, story_id: int) -> JsonDict | None:
+        """Everything the paper card shows for a story, or None when it is not a known paper.
+        AI text only appears with the quote that backs it; links come from the APIs."""
+        with closing(self._connect()) as conn:
+            arxiv_id = paper_cards.paper_for_story(conn, int(story_id))
+            meta = papers.get_paper(conn, arxiv_id) if arxiv_id else None
+            if arxiv_id is None or meta is None:
+                return None
+            card = paper_cards.get_card(conn, arxiv_id)
+            needs = paper_cards.prerequisites(conn, int(story_id))
+        return {
+            "arxiv_id": arxiv_id,
+            "tldr": meta.tldr,
+            "abstract": meta.abstract,
+            "venue": meta.venue,
+            "year": meta.year,
+            "citations": meta.citation_count,
+            "influential": meta.influential_count,
+            "authors": meta.authors[:8],
+            "code_url": meta.code_url,
+            "models": [{"name": m.name, "url": m.url} for m in meta.models],
+            "datasets": [{"name": d.name, "url": d.url} for d in meta.datasets],
+            "pdf_url": f"https://arxiv.org/pdf/{arxiv_id}",
+            "card": card,
+            "prerequisites": needs,
+        }
+
+    def open_paper_link(self, story_id: int, url: str) -> JsonDict:
+        """Open a paper link (code, model, dataset, PDF) only if the paper card lists it."""
+        card = self.paper_card(story_id)
+        allowed: set[str] = set()
+        if card is not None:
+            allowed = {str(card["pdf_url"])}
+            if card["code_url"]:
+                allowed.add(str(card["code_url"]))
+            allowed |= {str(x["url"]) for x in card["models"] + card["datasets"]}
+        if url not in allowed:
+            return {"ok": False, "error": "That link does not belong to this paper."}
+        self._open_url(url)
+        return {"ok": True}
 
     def scholar_status(self) -> JsonDict:
         """Paper details: how many papers are known and whether a Semantic Scholar key is set

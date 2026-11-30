@@ -174,3 +174,30 @@ def test_scholar_status_never_returns_a_key(db: sqlite3.Connection, monkeypatch:
     monkeypatch.setenv("SEMANTIC_SCHOLAR_API_KEY", "s3cret-value")
     out = reader().scholar_status()
     assert out == {"papers": 0, "key": True} and "s3cret" not in json.dumps(out)
+
+
+def test_paper_card_and_links_are_limited_to_the_paper(db: sqlite3.Connection) -> None:
+    from agentware.scholar.models import Link, PaperMeta
+    from agentware.store import paper_cards, papers
+
+    sid = add_story(db, 1, summary="Intro")
+    papers.upsert_paper(
+        db,
+        PaperMeta(
+            arxiv_id="2611.00009", title="T", abstract="A" * 300, story_id=sid,
+            code_url="https://github.com/a/b", models=[Link("a/m", "https://huggingface.co/a/m")],
+        ),
+        NOW,
+    )  # fmt: skip
+    paper_cards.save_card(db, "2611.00009", {"fields": {}, "questions": []}, model="m", now=NOW)
+    opened: list[str] = []
+    r = reader()
+    r._open_url = opened.append  # type: ignore[method-assign]
+    card = r.paper_card(sid)
+    assert card is not None and card["pdf_url"] == "https://arxiv.org/pdf/2611.00009"
+    assert card["card"]["model"] == "m" and r.paper_card(99999) is None
+    json.dumps(card)
+    assert r.open_paper_link(sid, "https://github.com/a/b") == {"ok": True}
+    assert r.open_paper_link(sid, "https://evil.example/x")["ok"] is False
+    assert r.open_paper_link(99999, "https://github.com/a/b")["ok"] is False
+    assert opened == ["https://github.com/a/b"]

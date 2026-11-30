@@ -262,6 +262,19 @@ class _Run:
         self.counts["papers_found"] = result.found
         for problem in result.problems:
             self.trace.emit("scholar", "error", message=problem)
+        from agentware.keys import load_keys
+        from agentware.summarize.paper_card import PaperCardWriter
+
+        cards = PaperCardWriter(
+            self.conn,
+            http=gateway,
+            trace=self.trace,
+            killswitch=self.killswitch,
+            settings=self.settings,
+            keys=load_keys(),
+            now=self.deps.clock(),
+        ).run()
+        self.counts["paper_cards"] = cards.written
 
     def maintenance(self, now: datetime) -> None:
         pipeline.maintenance(
