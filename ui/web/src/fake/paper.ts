@@ -1,7 +1,55 @@
 // Sample data for the paper & ideas API (Track 1). Add methods here as the features land.
-import type { PaperApi } from "../types/paper";
+import type { PaperApi, ThreadView } from "../types/paper";
+
+let followed = false;
+const sampleThread: ThreadView = {
+  id: 1,
+  name: "Efficient RL",
+  keywords: ["offline RL", "value function"],
+  papers: [
+    { arxiv_id: "2611.00001", seed: true, title: "Offline RL at scale", story_id: null, year: 2026 },
+    { arxiv_id: "2611.00002", seed: true, title: "Conservative Q-learning revisited", story_id: null, year: 2025 },
+  ],
+  timeline: [
+    { id: 4, title: "Supercharging transformer residual connections", first_seen_at: "2026-11-30T07:00:00+00:00", is_new: true },
+    { id: 2, title: "The End of Robot Learning and the Last Research Agenda", first_seen_at: "2026-11-28T07:00:00+00:00", is_new: false },
+  ],
+  scoops: [{ arxiv_id: "2611.50000", title: "Pessimism helps offline agents", cites: 2, story_id: null }],
+};
 
 export const paperFake: Omit<PaperApi, "activity"> = {
+  async threads() {
+    return [{ id: 1, name: sampleThread.name, keywords: sampleThread.keywords, papers: 2, new: 1, total: 2 }];
+  },
+  async thread(id) {
+    return id === 1 ? sampleThread : null;
+  },
+  async create_thread() {
+    return { ok: true, id: 1 };
+  },
+  async add_thread_paper() {
+    return { ok: true };
+  },
+  async delete_thread() {
+    return { ok: true };
+  },
+  async set_author_followed(_id, _name, follow) {
+    followed = follow;
+    return { ok: true };
+  },
+  async followed_authors() {
+    return followed
+      ? { authors: [{ id: "A1", name: "Ada L." }], papers: [{ arxiv_id: "2611.00009", title: "A new paper by Ada", story_id: 4, who: ["Ada L."] }] }
+      : { authors: [], papers: [] };
+  },
+  async paper_neighbors(storyId) {
+    if (storyId !== 4) return null;
+    return {
+      earlier: [{ arxiv_id: "2501.00001", title: "Attention is all you need, revisited", year: 2025, influential: true, story_id: null }],
+      later: [{ arxiv_id: "2611.50000", title: "Gated shortcuts at scale", year: 2026, influential: false, story_id: 2 }],
+      authors: [{ id: "A1", name: "Ada L.", followed }],
+    };
+  },
   async paper_card(storyId) {
     if (storyId !== 4) return null;
     return {

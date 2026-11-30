@@ -155,4 +155,16 @@ def papers_to_sync(
         """,
         (_ts(now - REFRESH_AFTER), _ts(now), limit),
     ).fetchall()
-    return [(str(r["wanted_id"]), r["story_id"]) for r in rows]
+    wanted = [(str(r["wanted_id"]), r["story_id"]) for r in rows]
+    # Papers the reader put in a thread are looked up too, collected or not.
+    have = {w for w, _ in wanted}
+    extra = conn.execute(
+        """
+        SELECT DISTINCT tp.arxiv_id FROM thread_papers tp
+        LEFT JOIN paper_meta p ON p.arxiv_id = tp.arxiv_id
+        WHERE p.arxiv_id IS NULL OR (p.title = '' AND p.not_found_until < ?)
+        """,
+        (_ts(now),),
+    ).fetchall()
+    mine = [(str(r[0]), None) for r in extra if str(r[0]) not in have]
+    return (mine + wanted)[:limit]

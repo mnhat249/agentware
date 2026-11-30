@@ -201,3 +201,22 @@ def test_paper_card_and_links_are_limited_to_the_paper(db: sqlite3.Connection) -
     assert r.open_paper_link(sid, "https://evil.example/x")["ok"] is False
     assert r.open_paper_link(99999, "https://github.com/a/b")["ok"] is False
     assert opened == ["https://github.com/a/b"]
+
+
+def test_thread_bridge_roundtrip_and_errors(db: sqlite3.Connection) -> None:
+    r = reader()
+    bad = r.create_thread("T", [], ["nonsense"])
+    assert bad["ok"] is False and "arXiv" in bad["error"]
+    made = r.create_thread("Efficient RL", ["offline RL"], ["2611.00001"])
+    assert made["ok"] is True
+    assert r.add_thread_paper(made["id"], "https://arxiv.org/abs/2611.00002")["ok"] is True
+    assert r.add_thread_paper(9999, "2611.00002")["ok"] is False
+    [summary] = r.threads()
+    assert summary["papers"] == 2 and summary["new"] == 0
+    view = r.thread(made["id"])
+    assert view is not None and len(view["papers"]) == 2
+    json.dumps(view)
+    assert r.set_author_followed("A1", "Ada L.", True) == {"ok": True}
+    assert r.followed_authors()["authors"] == [{"id": "A1", "name": "Ada L."}]
+    assert r.paper_neighbors(99999) is None
+    assert r.delete_thread(made["id"])["ok"] is True and r.thread(made["id"]) is None

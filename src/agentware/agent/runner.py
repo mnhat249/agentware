@@ -275,6 +275,25 @@ class _Run:
             now=self.deps.clock(),
         ).run()
         self.counts["paper_cards"] = cards.written
+        self.thread_links(gateway)
+
+    def thread_links(self, gateway: HttpGateway) -> None:
+        """References and citations of papers in the reader's threads (Semantic Scholar)."""
+        from agentware.keys import get_key
+        from agentware.scholar.graph import GraphClient
+        from agentware.scholar.limiter import RateLimiter
+        from agentware.scholar.service import S2_GAP_S, S2_KEY_NAME
+        from agentware.threads.service import refresh_links
+
+        graph = GraphClient(
+            gateway,
+            RateLimiter(S2_GAP_S, sleep=self.killswitch.sleep),
+            api_key=get_key(S2_KEY_NAME),
+        )
+        result = refresh_links(self.conn, graph, self.deps.clock())
+        self.counts["thread_papers_linked"] = result.papers
+        for problem in result.problems:
+            self.trace.emit("scholar", "error", message=problem)
 
     def maintenance(self, now: datetime) -> None:
         pipeline.maintenance(

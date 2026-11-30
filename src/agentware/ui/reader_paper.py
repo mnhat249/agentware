@@ -4,14 +4,17 @@ scholar metadata, paper cards, threads and exports. Add methods here only;
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import closing
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agentware.app import monitor
 from agentware.app.serialize import jsonable
 from agentware.keys import get_key
 from agentware.scholar.service import S2_KEY_NAME
 from agentware.store import paper_cards, papers, repo
+from agentware.threads.service import ThreadError, ThreadService
+from agentware.timeutil import utcnow
 from agentware.ui.bridge import Bridge, JsonDict
 
 UPDATES_PER_SOURCE = 10
@@ -95,6 +98,52 @@ class PaperBridgeMixin(Bridge):
         self._open_url(url)
         return {"ok": True}
 
+    # --- research threads, followed authors, earlier / later work -------------------------
+
+    def threads(self) -> list[JsonDict]:
+        out: list[JsonDict] = self._with_threads(lambda s: s.summary())
+        return out
+
+    def _with_threads(self, fn: Callable[[ThreadService], Any]) -> Any:
+        with closing(self._connect()) as conn:
+            return fn(ThreadService(conn, utcnow))
+
+    def thread(self, thread_id: int) -> JsonDict | None:
+        """One thread with its timeline; opening it counts as looking at it."""
+        view: JsonDict | None = self._with_threads(lambda s: s.open(int(thread_id)))
+        return view
+
+    def create_thread(self, name: str, keywords: list[str], seeds: list[str]) -> JsonDict:
+        return self._thread_action(lambda s: {"id": s.create(name, keywords, seeds)})
+
+    def add_thread_paper(self, thread_id: int, ref: str) -> JsonDict:
+        return self._thread_action(
+            lambda s: {"arxiv_id": s.add_paper(int(thread_id), ref, seed=True)}
+        )
+
+    def delete_thread(self, thread_id: int) -> JsonDict:
+        return self._thread_action(lambda s: _deleted(s, int(thread_id)))
+
+    def _thread_action(self, fn: Callable[[ThreadService], JsonDict]) -> JsonDict:
+        try:
+            return {"ok": True, **self._with_threads(fn)}
+        except ThreadError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def set_author_followed(self, author_id: str, name: str, follow: bool) -> JsonDict:
+        self._with_threads(lambda s: s.set_following(str(author_id), str(name), bool(follow)))
+        return {"ok": True}
+
+    def followed_authors(self) -> JsonDict:
+        view: JsonDict = self._with_threads(lambda s: s.followed())
+        return view
+
+    def paper_neighbors(self, story_id: int) -> JsonDict | None:
+        """Earlier work (references), later work (citations) and followable authors."""
+        with closing(self._connect()) as conn:
+            arxiv_id = paper_cards.paper_for_story(conn, int(story_id))
+            return ThreadService(conn, utcnow).neighbors(arxiv_id) if arxiv_id else None
+
     def scholar_status(self) -> JsonDict:
         """Paper details: how many papers are known and whether a Semantic Scholar key is set
         (never its value)."""
@@ -132,3 +181,8 @@ class PaperBridgeMixin(Bridge):
             )
         rows.sort(key=lambda r: (-(len(r["new"]) + r["more"]), r["source"].lower()))
         return rows
+
+
+def _deleted(service: ThreadService, thread_id: int) -> JsonDict:
+    service.delete(thread_id)
+    return {}

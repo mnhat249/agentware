@@ -1,7 +1,7 @@
 // Redesigned reader app (docs/ui/redesign): setup on first open, then Today · Saved ·
 // Following · Settings, with Activity behind the status line. The app keeps the agent alive.
 import { useCustomMediaQuery } from "hooks";
-import { IconActivity, IconBookmark, IconList, IconRss, IconSettings } from "icons";
+import { IconActivity, IconBookmark, IconGitBranch, IconList, IconRss, IconSettings } from "icons";
 import { Button, Navigation, NavigationButton, Notification, TextSmall, TextStrong } from "primitives";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
@@ -23,6 +23,7 @@ type Screen = { name: Page; termId?: number } | { name: "story"; id: number; bac
 const NAV: { id: Page; label: string; icon: ReactNode }[] = [
   { id: "today", label: "Today", icon: <IconList /> },
   { id: "saved", label: "Saved", icon: <IconBookmark /> },
+  { id: "threads", label: "Threads", icon: <IconGitBranch /> },
   { id: "following", label: "Following", icon: <IconRss /> },
   { id: "settings", label: "Settings", icon: <IconSettings /> },
 ];
@@ -129,7 +130,7 @@ export default function App() {
   } else if (screen.name === "following") {
     body = <Following key={screen.termId ?? "all"} termId={screen.termId} />;
   } else if (screen.name === "threads") {
-    body = <Threads />;
+    body = <Threads onOpen={openStory} />;
   } else if (screen.name === "review") {
     body = <Review />;
   } else if (screen.name === "activity") {

@@ -187,3 +187,22 @@ test("paper card: quotes, not-stated fields, self-check, abstract", async ({ pag
   await noDevWords(page, "paper-card");
   expect(errors).toEqual([]);
 });
+
+test("threads: list, open a thread, new stories and overlap", async ({ page }) => {
+  const errors = await open(page);
+  await tab(page, "Threads").click();
+  await expect(page.getByRole("heading", { name: "Threads" })).toBeVisible();
+  await expect(page.getByText("2 papers · 2 stories · 1 new")).toBeVisible();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Efficient RL" })).toBeVisible();
+  await expect(page.getByText(/New · Supercharging transformer/)).toBeVisible();
+  await expect(page.getByText(/cites 2 of your seed papers/)).toBeVisible();
+  await shot(page, "threads");
+  await page.getByRole("button", { name: /New · Supercharging/ }).click();
+  await expect(page.getByRole("heading", { name: "Supercharging transformer residual connections" })).toBeVisible();
+  await page.getByRole("button", { name: "Follow Ada L." }).click();
+  await expect(page.getByRole("button", { name: "Following Ada L." })).toBeVisible();
+  await expect(page.getByText("Earlier work (1)")).toBeVisible();
+  await noDevWords(page, "threads");
+  expect(errors).toEqual([]);
+});

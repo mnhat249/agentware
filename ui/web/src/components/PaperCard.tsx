@@ -6,7 +6,7 @@ import { IconExternalLink } from "icons";
 import { Button, Text, TextSmall, TextSmallStrong } from "primitives";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { PaperCardView } from "../types";
+import type { Neighbor, PaperCardView, PaperNeighbors } from "../types";
 
 const LABELS: [keyof NonNullable<PaperCardView["card"]>["fields"], string][] = [
   ["problem", "Problem"],
@@ -29,15 +29,42 @@ function Quote({ children }: { children: string }) {
   );
 }
 
+function Related({ title, items }: { title: string; items: Neighbor[] }) {
+  if (items.length === 0) return null;
+  return (
+    <details>
+      <summary>
+        <TextSmallStrong>
+          {title} ({items.length})
+        </TextSmallStrong>
+      </summary>
+      <ul>
+        {items.slice(0, 8).map((n) => (
+          <li key={n.arxiv_id}>
+            <TextSmall>
+              {n.title}
+              {n.year ? ` (${n.year})` : ""}
+              {n.influential ? " · influential" : ""}
+            </TextSmall>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function PaperCard({ storyId }: { storyId: number }) {
   const [p, setP] = useState<PaperCardView | null>(null);
   const [answer, setAnswer] = useState<number | null>(null);
+  const [nb, setNb] = useState<PaperNeighbors | null>(null);
 
   useEffect(() => {
     let alive = true;
     void (async () => {
       const view = await (await api()).paper_card(storyId);
       if (alive) setP(view);
+      const n = view ? await (await api()).paper_neighbors(storyId) : null;
+      if (alive) setNb(n);
     })();
     return () => {
       alive = false;
@@ -145,6 +172,35 @@ export function PaperCard({ storyId }: { storyId: number }) {
           </summary>
           <Text>{p.abstract}</Text>
         </details>
+      )}
+
+      {nb && nb.authors.length > 0 && (
+        <div className="detail-actions">
+          {nb.authors.slice(0, 4).map((a) => (
+            <Button
+              key={a.id}
+              size="small"
+              variant="neutral"
+              aria-pressed={a.followed}
+              onPress={() =>
+                void (async () => {
+                  const next = !a.followed;
+                  await (await api()).set_author_followed(a.id, a.name, next);
+                  setNb({ ...nb, authors: nb.authors.map((x) => (x.id === a.id ? { ...x, followed: next } : x)) });
+                })()
+              }
+            >
+              {a.followed ? `Following ${a.name}` : `Follow ${a.name}`}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {nb && (nb.earlier.length > 0 || nb.later.length > 0) && (
+        <div className="paper-neighbors">
+          <Related title="Earlier work" items={nb.earlier} />
+          <Related title="Later work" items={nb.later} />
+        </div>
       )}
 
       <div className="detail-actions">

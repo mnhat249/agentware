@@ -34,6 +34,13 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — DEPTH-PLAN Track 1, task 4: threads, followed authors, earlier/later, scoop watch
+- **Models/agents:** Sonnet (direct)
+- **Done:** F12 threads (name + keywords + seed papers by arXiv id or link; stories matched locally with BM25, no network/LLM; "N new since you last looked", survives restarts; a new thread starts with existing matches marked seen); F13 follow authors (button on the paper card; "From people you follow" lists papers found after you followed); F14 earlier/later work (S2 references + citations of thread papers, cached 7 days, 6 papers per run, run step after paper cards); F15 scoop watch (papers citing 2+ of a thread's seeds, computed from the cached citations). Threads screen + nav entry; migration `0006_paper_links.sql`; thread papers are looked up by the scholar sync even if never collected; graph calls are GET-only, 429 not retried.
+- **Not done:** the arXiv `au:` author query (authors are matched on papers the agent already collected, so a followed author's paper from an uncollected category is not seen); S2 recommendations as a thread source; "add to thread" button on the paper card (add seeds from the Threads screen); thread recap in the weekly digest (S14); toast for followed authors.
+- **Tests:** `tests/scholar/test_threads.py` (matching order/determinism, new-since across restart, input checks, follow rules, graph cache + 429/404, scoop >=2 seeds); bridge round trip; ruff/mypy clean; pytest 867 passed / 2 skipped; typecheck OK; Playwright 20/20. No live API call made.
+- **Next:** Track 1 task 5 (BibTeX export, compare view, related-work board).
+
 ### 2026-11-30 — DEPTH-PLAN Track 1, task 3: paper card with checked quotes
 - **Models/agents:** Sonnet (direct)
 - **Done:** F6 paper card (problem, method, data, results, limitations + links from APIs), F7 quote check in code (`summarize/quotes.py`: a field is kept only if its quote is a normalised substring of title+abstract; text with links, markup, instructions or "not stated" is dropped; empty card stored when nothing survives or the abstract looks like an injection, with no LLM request), F9 "Know these first" from glossary mentions (no LLM), F10 self-check questions (answer hidden until clicked, with quote). `summarize/paper_card.py` writes one JSON-mode card per paper (max 20/day, shares the provider chain and daily budget), run step after `scholar`; `store/paper_cards.py` + migration `0005_paper_cards.sql`; bridge `paper_card` / `open_paper_link` (only links the card lists); `PaperCard.tsx` shows "AI-written, from the abstract", quote under each line, "Not stated in the abstract", abstract one click away.
