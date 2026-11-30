@@ -4,6 +4,8 @@ import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
+
 from agentware.models import Story
 from agentware.store import repo, retention
 from tests.pipeline.conftest import NOW, make_item, register, store
@@ -67,3 +69,16 @@ def test_due_and_mark_done(conn: sqlite3.Connection) -> None:
     retention.mark_done(conn, "job", now=NOW)
     assert not retention.due(conn, "job", now=NOW + timedelta(hours=23), every=every)
     assert retention.due(conn, "job", now=NOW + timedelta(hours=25), every=every)
+
+
+def test_failed_backup_leaves_no_temp_file(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_src: object, _dst: object) -> None:
+        raise OSError("rename refused")
+
+    monkeypatch.setattr(retention.os, "replace", fail)
+    backups = tmp_path / "backups"
+    with pytest.raises(OSError, match="rename refused"):
+        retention.backup(conn, backups, now=NOW)
+    assert list(backups.iterdir()) == []  # the VACUUM INTO temp file was removed

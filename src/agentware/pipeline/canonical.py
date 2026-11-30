@@ -17,9 +17,23 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from agentware.models import RawItem
 
 TRACKING = re.compile(
-    r"^(utm_.*|ref|ref_src|ref_url|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|si|igshid"
-    r"|_hsenc|_hsmi|mkt_tok|yclid|spm|share|source|s)$",
+    r"^(utm_.*|ref_src|ref_url|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|si|igshid"
+    r"|_hsenc|_hsmi|mkt_tok|yclid|spm)$",
     re.IGNORECASE,
+)
+# Generic names that are share tracking only on social/blog hosts; elsewhere they can be
+# real parameters (``github.com/o/r?ref=branch``, ``?source=...``), so they are kept.
+SHARE_TRACKING = re.compile(r"^(s|source|share|ref)$", re.IGNORECASE)
+SHARE_HOSTS = (
+    "x.com",
+    "twitter.com",
+    "linkedin.com",
+    "facebook.com",
+    "reddit.com",
+    "medium.com",
+    "substack.com",
+    "youtube.com",
+    "youtu.be",
 )
 DEFAULT_PORTS = {"http": 80, "https": 443}
 
@@ -43,6 +57,10 @@ _HF_RESERVED = frozenset(
      "organizations", "settings", "join", "login", "pricing", "tasks", "chat"}
 )  # fmt: skip
 _BASE_MODEL_TAG = re.compile(r"^base_model:(?:quantized:|finetune:|adapter:|merge:)?(.+)$")
+
+
+def is_share_host(host: str) -> bool:
+    return any(host == h or host.endswith("." + h) for h in SHARE_HOSTS)
 
 
 def canonical_url(url: str) -> str:
@@ -73,8 +91,11 @@ def canonical_url(url: str) -> str:
         path = path.rstrip("/")
     if path == "/":
         path = ""
+    share_host = is_share_host(host)
     query_pairs = [
-        (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not TRACKING.match(k)
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if not TRACKING.match(k) and not (share_host and SHARE_TRACKING.match(k))
     ]
     query = urlencode(sorted(query_pairs))
     return urlunsplit((scheme, netloc, path, query, ""))

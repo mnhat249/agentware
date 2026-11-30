@@ -34,6 +34,10 @@ AUTHORITY = {
     "bluesky": 1,
 }
 
+# Drops that are never re-judged: re-fetching the item must not re-count or re-trace it.
+# LOW_POPULARITY is not final (probation can promote it).
+FINAL_DROPS = frozenset(set(DropReason) - {DropReason.LOW_POPULARITY})
+
 
 @dataclass
 class PipelineResult:
@@ -94,6 +98,12 @@ def process(
             raise ValueError("pipeline items must be stored first (registry sets item.id)")
         result.processed += 1
         kind = kinds.get(item.source_id, "")
+        # Collectors hand over fresh items (no disposition): the pipeline's own state lives
+        # in the store, so take drop_reason / probation_until from the stored row.
+        _load_disposition(conn, item)
+        if item.drop_reason in FINAL_DROPS:
+            continue  # decided on an earlier run; not a new decision
+        was_on_probation = item.drop_reason is DropReason.LOW_POPULARITY
         _canonicalize(conn, item)
 
         fingerprints = retention.item_fingerprints(item.entity_key, item.canonical_url)
@@ -123,6 +133,8 @@ def process(
             _drop(conn, trace, item, result, verdict.reason, verdict.probation_until, verdict.rule)
             continue
         if verdict.verdict is Verdict.PROBATION:
+            if was_on_probation and verdict.probation_until == item.probation_until:
+                continue  # still waiting on the same probation: nothing new to record
             repo.set_item_disposition(
                 conn,
                 item.id,
@@ -181,6 +193,14 @@ def process(
         updated_stories=len(result.updated),
     )
     return result
+
+
+def _load_disposition(conn: sqlite3.Connection, item: RawItem) -> None:
+    assert item.id is not None
+    stored = repo.get_raw_item(conn, item.id)
+    if stored is not None:
+        item.drop_reason = stored.drop_reason
+        item.probation_until = stored.probation_until
 
 
 def _canonicalize(conn: sqlite3.Connection, item: RawItem) -> None:
@@ -297,20 +317,36 @@ def maintenance(
     settings: Settings,
     backups_dir: Path,
 ) -> MaintenanceResult:
+    """Housekeeping after a run. A failing job is traced as an ``error`` and retried next
+    run (it is not marked done); it never fails the run that produced the digest."""
     out = MaintenanceResult()
     if retention.due(conn, "retention_last_run", now=now, every=timedelta(days=1)):
-        out.cleanup = retention.cleanup(conn, now=now, retention_days=settings.retention_days)
-        retention.mark_done(conn, "retention_last_run", now=now)
-        trace.emit(
-            "retention",
-            "decision",
-            decision="cleanup",
-            stories_deleted=out.cleanup.stories_deleted,
-            items_deleted=out.cleanup.items_deleted,
-            tombstones_added=out.cleanup.tombstones_added,
-        )
+        try:
+            cleanup = retention.cleanup(conn, now=now, retention_days=settings.retention_days)
+            retention.mark_done(conn, "retention_last_run", now=now)
+        except Exception as exc:
+            _job_failed(trace, "cleanup", exc)
+        else:
+            out.cleanup = cleanup
+            trace.emit(
+                "retention",
+                "decision",
+                decision="cleanup",
+                stories_deleted=cleanup.stories_deleted,
+                items_deleted=cleanup.items_deleted,
+                tombstones_added=cleanup.tombstones_added,
+            )
     if retention.due(conn, "backup_last_run", now=now, every=timedelta(days=7)):
-        out.backup = retention.backup(conn, backups_dir, now=now, keep=settings.backup_keep)
-        retention.mark_done(conn, "backup_last_run", now=now)
-        trace.emit("retention", "decision", decision="backup", file=out.backup.name)
+        try:
+            backup = retention.backup(conn, backups_dir, now=now, keep=settings.backup_keep)
+            retention.mark_done(conn, "backup_last_run", now=now)
+        except Exception as exc:
+            _job_failed(trace, "backup", exc)
+        else:
+            out.backup = backup
+            trace.emit("retention", "decision", decision="backup", file=backup.name)
     return out
+
+
+def _job_failed(trace: TraceSink, job: str, exc: Exception) -> None:
+    trace.emit("retention", "error", job=job, error=type(exc).__name__, message=str(exc))

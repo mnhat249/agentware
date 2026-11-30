@@ -115,3 +115,46 @@ def test_unwritable_traces_dir_falls_back(monkeypatch: pytest.MonkeyPatch, tmp_p
     monkeypatch.setenv("AGENTWARE_TRACES_DIR", str(blocker / "traces"))
     assert cli.main(["run", "--once", "--dry-run"]) == cli.EXIT_OK
     assert list(paths.fallback_traces_dir().glob("run-*.jsonl"))
+
+
+def test_locked_db_at_start_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, traces_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sqlite3
+
+    def locked(*_a: object, **_k: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(cli.repo, "start_run", locked)
+    assert cli.main(["run", "--once", "--dry-run"]) == cli.EXIT_ERROR
+    assert "failed; see the trace" in capsys.readouterr().err
+    events = _only_trace(traces_path)
+    errors = [e for e in events if e["event"] == "error"]
+    assert errors and errors[0]["error"] == "OperationalError"
+    assert events[-1]["event"] == "run_end" and events[-1]["status"] == "failed"
+
+
+def test_backup_failure_keeps_the_run_ok(
+    monkeypatch: pytest.MonkeyPatch, traces_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agentware.collectors.base import SourceConfig
+    from agentware.store import retention
+    from tests.collectors.test_registry import FakeCollector
+
+    def boom(*_a: object, **_k: object) -> Path:
+        raise OSError("backup disk unplugged")
+
+    monkeypatch.setattr(retention, "backup", boom)
+    monkeypatch.setattr(
+        cli, "load_sources", lambda _f: [SourceConfig(id="fake:1", kind="fake", name="Fake")]
+    )
+    monkeypatch.setattr(cli, "default_collectors", lambda: {"fake": FakeCollector()})
+    assert cli.main(["run", "--once"]) == cli.EXIT_OK
+    assert "finished: ok" in capsys.readouterr().out
+    events = _only_trace(traces_path)
+    errors = [e for e in events if e["event"] == "error"]
+    assert len(errors) == 1 and errors[0]["job"] == "backup" and errors[0]["error"] == "OSError"
+    assert events[-1]["status"] == "ok"
+    with closing(connect()) as db:
+        assert repo.get_setting(db, "backup_last_run") is None
+        assert repo.list_runs(db, limit=1)[0].status.value == "ok"

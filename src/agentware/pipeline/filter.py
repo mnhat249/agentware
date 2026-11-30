@@ -96,6 +96,9 @@ class Gates:
 def passes_gate(item: RawItem, kind: str, gates: Gates, velocity: Velocity) -> bool:
     metric = item.metric_value
     if kind == "github_search":
+        # The spec's second GitHub gate, "pushed_at within 30 days", is not applied:
+        # RawItem has no pushed_at field (the collector only writes "Last push: <date>" into
+        # the untrusted free text). Add it once the contract carries the field.
         if metric is not None and metric >= gates.github_stars:
             return True
         gained = velocity(item)

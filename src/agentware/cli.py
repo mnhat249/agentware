@@ -215,12 +215,7 @@ def run_once(
             fallback_dir=paths.fallback_traces_dir(),
         ) as trace,
     ):
-        repo.start_run(
-            conn,
-            run_id,
-            started_at=started,
-            trace_file=str(trace.path) if trace.path else None,
-        )
+        run_recorded = False
         trace.emit(
             "run",
             "run_start",
@@ -232,6 +227,14 @@ def run_once(
         for warning in warnings:
             trace.emit("config", "warning", message=warning)
         try:
+            # Inside the try: a locked or broken DB fails the run cleanly (trace + message).
+            repo.start_run(
+                conn,
+                run_id,
+                started_at=started,
+                trace_file=str(trace.path) if trace.path else None,
+            )
+            run_recorded = True
             killswitch.check()
             if dry_run:
                 trace.emit(
@@ -251,11 +254,12 @@ def run_once(
                         trace=trace,
                         now=now,
                         settings=settings,
-                        embedder=load_embedder(),
+                        embedder=load_embedder(trace),
                     )
                     counts["dropped"] = processed.dropped
                     counts["stories_new"] = len(processed.created)
                     counts["stories"] = len(processed.ranked)
+                    # Never raises: a failed cleanup/backup is traced, the run stays OK.
                     pipeline.maintenance(
                         conn,
                         trace=trace,
@@ -274,7 +278,14 @@ def run_once(
         finally:
             killswitch.stop_watcher()
             finished = utcnow()
-            repo.finish_run(conn, run_id, status=status, finished_at=finished, counts=counts)
+            if run_recorded:
+                try:
+                    repo.finish_run(
+                        conn, run_id, status=status, finished_at=finished, counts=counts
+                    )
+                except sqlite3.Error as exc:
+                    status = RunStatus.FAILED
+                    trace.emit("run", "error", error=type(exc).__name__, message=str(exc))
             trace.emit(
                 "run",
                 "run_end",

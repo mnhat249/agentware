@@ -3,7 +3,10 @@
 \bsponsored\b
 \bpromo ?codes?\b
 \bcoupons?\b
-\bdiscount(ed)?\b
+# "discount" alone is not an ad: RL papers talk about discounted rewards and discount factors.
+\bdiscount (codes?|coupons?|offers?|deals?|prices?)\b
+\b\d{1,2} ?% discount\b
+\b(exclusive|special) discount\b
 \b\d{1,2} ?% off\b
 \bblack friday\b
 \bcyber monday\b
