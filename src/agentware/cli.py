@@ -1,22 +1,37 @@
-"""Command line: ``agentware run --once [--dry-run]``, ``status``, ``stop``, ``resume``.
+"""Command line: ``run --once``, ``serve``, ``watch``, ``stories``, ``glossary``, ``status``,
+``stop``, ``resume``, ``summarize``, ``embed``.
 
-The single-run cycle lives here until S05 moves it to ``agent/runner.py`` and adds
-``serve`` and ``watch``.
+One run is :func:`agentware.agent.runner.run_once`; ``serve`` (and ``run`` without
+``--once``) puts it on the :class:`~agentware.agent.scheduler.Scheduler`.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import os
 import secrets
 import sqlite3
 import sys
+import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from datetime import datetime, timedelta
+from pathlib import Path
+from typing import IO, Any
 
-from agentware import __version__, paths, pipeline
+from agentware import __version__, paths
+from agentware.agent import runner
+from agentware.agent.contracts import (
+    KEY_NEXT_RUN_AT,
+    KEY_PAUSED,
+    StatusSnapshot,
+    SummaryOutcome,
+    status_file,
+)
+from agentware.agent.scheduler import Scheduler
+from agentware.agent.status import StatusWriter, read_status
 from agentware.collectors.registry import (
     CollectResult,
     Registry,
@@ -24,16 +39,15 @@ from agentware.collectors.registry import (
     load_sources,
 )
 from agentware.config import Settings, load_settings
+from agentware.digest import write as write_digest
 from agentware.keys import load_keys
-from agentware.models import RunStatus
+from agentware.models import Field, RunStatus, SummaryStatus
+from agentware.notify import make_sender, maybe_send
 from agentware.pipeline import PipelineResult, embed
-from agentware.pipeline.embed import load_embedder
-from agentware.pipeline.rank import rank_stories
 from agentware.safety.killswitch import KillSwitch, KillSwitchTriggered
 from agentware.store import SchemaTooNewError, StoreLockedError, connect, repo
 from agentware.summarize import Summarizer, SummaryResult
-from agentware.timeutil import compact, to_iso, utcnow
-from agentware.tools.cache import HttpCache
+from agentware.timeutil import compact, from_iso, to_iso, utcnow
 from agentware.tools.http import HttpGateway
 from agentware.trace.writer import RunTrace
 
@@ -43,6 +57,10 @@ EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_USAGE = 2
 EXIT_KILLED = 3
+EXIT_ALREADY_RUNNING = 4
+
+SERVE_LOCK_NAME = "serve.lock"
+_LOCK_OFFSET = 0
 
 
 def new_run_id(started_at: datetime) -> str:
@@ -58,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"agentware {__version__}")
     sub = parser.add_subparsers(dest="command", required=True, metavar="<command>")
 
-    run = sub.add_parser("run", help="run the agent")
+    run = sub.add_parser("run", help="run the agent (without --once: the same as `serve`)")
     run.add_argument("--once", action="store_true", help="run one full cycle, then exit")
     run.add_argument(
         "--dry-run",
@@ -76,6 +94,32 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ID",
         help="only this source id (repeatable), e.g. --source hackernews",
     )
+    serve_cmd = sub.add_parser(
+        "serve", help="keep running: one run every interval_min minutes (Ctrl+C to quit)"
+    )
+    for command in (run, serve_cmd):
+        # Test and demo hooks, not shown in --help.
+        command.add_argument("--tick-s", type=float, default=30.0, help=argparse.SUPPRESS)
+        command.add_argument("--wake-grace-s", type=float, default=60.0, help=argparse.SUPPRESS)
+        command.add_argument("--max-ticks", type=int, default=None, help=argparse.SUPPRESS)
+
+    watch_cmd = sub.add_parser("watch", help="show the agent's live status (status.json)")
+    watch_cmd.add_argument("--once", action="store_true", help="print the status once and exit")
+    watch_cmd.add_argument("--interval", type=float, default=1.0, help="refresh every N seconds")
+
+    stories = sub.add_parser("stories", help="list ranked stories of the last 7 days")
+    stories.add_argument(
+        "--field", help=f"only this AI field ({', '.join(f.value for f in Field)})"
+    )
+    stories.add_argument("--topic", help="only stories with this topic, e.g. 'New models'")
+    stories.add_argument("--unread", action="store_true", help="only stories not read yet")
+    stories.add_argument("--limit", type=int, default=20, help="at most N stories (default 20)")
+
+    gloss = sub.add_parser(
+        "glossary",
+        help="the AI glossary: `glossary list [--status auto]` or `glossary search <text>`",
+    )
+    gloss.add_argument("args", nargs=argparse.REMAINDER, help="list [--status S] | search <text>")
 
     summ = sub.add_parser("summarize", help="summarize stored stories that have no summary yet")
     summ.add_argument(
@@ -84,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="live check: summarize the top 3 stories and print them",
     )
 
-    sub.add_parser("status", help="show the kill switch, sources and recent runs")
+    sub.add_parser("status", help="show the kill switch, schedule, sources and recent runs")
     sub.add_parser("stop", help="activate the kill switch (stops the current and next runs)")
     sub.add_parser("resume", help="clear the kill switch so runs can start again")
     emb = sub.add_parser("embed", help="manage the optional local embedding model (dedup)")
@@ -111,18 +155,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     _safe_console()
     args = build_parser().parse_args(argv)
     command: str = args.command
+    if command == "serve" or (command == "run" and not args.once):
+        return serve(tick_s=args.tick_s, wake_grace_s=args.wake_grace_s, max_ticks=args.max_ticks)
     if command == "run":
-        if not args.once:
-            print(
-                "error: scheduled mode arrives in S05; use `agentware run --once`",
-                file=sys.stderr,
-            )
-            return EXIT_USAGE
         return run_once(
             dry_run=args.dry_run,
             sources_only=args.sources_only,
             only=set(args.source) if args.source else None,
         )
+    if command == "watch":
+        return watch(once=args.once, interval=args.interval)
+    if command == "stories":
+        return list_stories(
+            field=args.field, topic=args.topic, unread=args.unread, limit=args.limit
+        )
+    if command == "glossary":
+        return glossary(args.args)
     if command == "summarize":
         return summarize_stored(limit=3 if args.smoke else None)
     if command == "status":
@@ -136,46 +184,36 @@ def main(argv: Sequence[str] | None = None) -> int:
     return EXIT_USAGE  # pragma: no cover - argparse rejects unknown commands
 
 
+# --- wiring ---------------------------------------------------------------------------
+
+
 def _gateway(
     conn: sqlite3.Connection, trace: RunTrace, killswitch: KillSwitch, settings: Settings
 ) -> HttpGateway:
-    http = settings.http
-    return HttpGateway(
-        allow_private_hosts=http.allow_private_hosts,
-        killswitch=killswitch,
-        trace=trace,
-        cache=HttpCache(conn),
-        timeout_s=http.timeout_s,
-        retries=http.retries,
-        backoff_base_s=http.backoff_base_s,
-        max_retry_after_s=http.max_retry_after_s,
-        max_body_bytes=http.max_body_bytes,
-    )
+    return runner.default_gateway(conn, trace, killswitch, settings)
 
 
-def _collect(
-    conn: sqlite3.Connection,
-    trace: RunTrace,
-    killswitch: KillSwitch,
-    gateway: HttpGateway,
-    keys: dict[str, str],
-    *,
-    only: set[str] | None,
-) -> CollectResult:
-    registry = Registry(conn, load_sources(paths.user_feeds_file()), default_collectors())
-    if only:
-        unknown = only - {s.id for s in registry.sources}
-        if unknown:
-            raise ValueError(f"unknown source id(s): {', '.join(sorted(unknown))}")
-    return registry.collect_all(
-        http=gateway,
-        trace=trace,
-        killswitch=killswitch,
-        now=utcnow(),
-        force=True,  # a CLI run is "Run now": intervals are ignored, pauses are not
-        secrets={k: v for k, v in keys.items() if k in SECRET_ENV},
-        only=only,
-    )
+def _registry(conn: sqlite3.Connection) -> Registry:
+    """Built from this module's names so tests can swap the sources and collectors."""
+    return Registry(conn, load_sources(paths.user_feeds_file()), default_collectors())
+
+
+def _secrets() -> dict[str, str]:
+    """Collector tokens only (GitHub, Hugging Face); AI keys go to the summarizer."""
+    return {k: v for k, v in load_keys().items() if k in SECRET_ENV}
+
+
+def runner_deps(**overrides: Any) -> runner.RunnerDeps:
+    """The real wiring: digest file, notification policy, toast sender, sources."""
+    values: dict[str, Any] = {
+        "digest_writer": write_digest,
+        "notifier": maybe_send,
+        "toast_sender": make_sender(),
+        "registry_factory": _registry,
+        "secrets": _secrets,
+    }
+    values.update(overrides)
+    return runner.RunnerDeps(**values)
 
 
 def _summarize(
@@ -202,6 +240,9 @@ def _summarize(
     return result, summarizer.usage_line()
 
 
+# --- console output -------------------------------------------------------------------
+
+
 def _print_summary(result: SummaryResult, usage: str) -> None:
     reasons = Counter(result.pending.values())
     pending = "; ".join(f"{n}x {why}" for why, n in reasons.most_common(3))
@@ -216,6 +257,24 @@ def _print_summary(result: SummaryResult, usage: str) -> None:
     for note in result.notes:
         print(f"note: {note}")
     print(usage)
+
+
+def _print_outcome_summary(summary: SummaryOutcome) -> None:
+    if not summary.available:
+        reason = next(iter(summary.pending.values()), "summarizer not installed")
+        print(f"\nSummaries: not available ({reason})")
+        return
+    reasons = Counter([*summary.pending.values(), *summary.failed.values()])
+    why = "; ".join(f"{n}x {r}" for r, n in reasons.most_common(3))
+    pending = len(summary.pending) + len(summary.failed)
+    print(
+        f"\nSummaries: {len(summary.done)} done, {pending} pending"
+        f"{f' ({why})' if why else ''} | not AI: {len(summary.not_ai)}"
+    )
+    if summary.new_terms:
+        print(f"new glossary terms: {', '.join(t.term for t in summary.new_terms)}")
+    if summary.usage_line:
+        print(summary.usage_line)
 
 
 def _print_collect(result: CollectResult) -> None:
@@ -264,6 +323,9 @@ def _print_pipeline(conn: sqlite3.Connection, result: PipelineResult, *, top: in
         print(f"    score {ranked.score:.4f} | seen in {len(sources)}: {', '.join(sources)[:100]}")
 
 
+# --- run --once -----------------------------------------------------------------------
+
+
 def run_once(
     *,
     dry_run: bool,
@@ -271,147 +333,316 @@ def run_once(
     only: set[str] | None = None,
     trigger: str = "cli",
 ) -> int:
-    """One cycle: start trace, check the kill switch, collect, (S03+: process), finish."""
-    settings, warnings = load_settings()
-    killswitch = KillSwitch()
-    started = utcnow()
-    run_id = new_run_id(started)
+    """One cycle through the runner, with console output; returns the exit code."""
+    outcome = runner.run_once(
+        trigger=trigger,
+        dry_run=dry_run,
+        sources_only=sources_only,
+        only=only,
+        deps=runner_deps(),
+    )
+    if outcome.trace_path is None and outcome.status is RunStatus.FAILED:
+        print(f"error: {outcome.error}", file=sys.stderr)  # the store could not be opened
+        return EXIT_ERROR
+    trace_note = str(outcome.trace_path) if outcome.trace_path else "(trace kept in memory only)"
+    if outcome.status is RunStatus.OK and outcome.collected is not None:
+        _print_collect(outcome.collected)
+        if outcome.processed is not None:
+            if outcome.summary is not None:
+                _print_outcome_summary(outcome.summary)
+            with closing(connect()) as conn:
+                _print_pipeline(conn, outcome.processed)
+
+    if outcome.status is RunStatus.KILLED:
+        print(f"Run {outcome.run_id} stopped by kill switch. Run `agentware resume` to allow runs.")
+        print(f"Trace: {trace_note}")
+        return EXIT_KILLED
+    if outcome.status is RunStatus.FAILED:
+        print(f"Run {outcome.run_id} failed; see the trace: {trace_note}", file=sys.stderr)
+        return EXIT_ERROR
+    label = " (dry run)" if dry_run else " (sources only)" if sources_only else ""
+    print(f"Run {outcome.run_id} finished: {outcome.status.value}{label}")
+    if outcome.digest_path is not None:
+        print(f"Digest: {outcome.digest_path}")
+    print(f"Trace: {trace_note}")
+    return EXIT_OK
+
+
+# --- serve ----------------------------------------------------------------------------
+
+
+class ServeLock:
+    """``<data dir>/serve.lock``: one ``serve`` per data dir (S08 adds a named mutex).
+
+    The OS releases the lock when the process dies, so a crash never blocks the next start.
+    The holder's pid goes to ``serve.pid`` (a locked file cannot be read on Windows).
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.pid_path = path.with_suffix(".pid")
+        self._fd: int | None = None
+
+    def acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            _lock_byte(fd)
+        except OSError:
+            os.close(fd)
+            return False
+        self._fd = fd
+        with contextlib.suppress(OSError):
+            self.pid_path.write_text(str(os.getpid()), encoding="ascii")
+        return True
+
+    def holder_pid(self) -> int | None:
+        try:
+            text = self.pid_path.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeDecodeError):
+            return None
+        return int(text) if text.isdigit() else None
+
+    def release(self) -> None:
+        if self._fd is None:
+            return
+        with contextlib.suppress(OSError):
+            self.pid_path.unlink()
+        with contextlib.suppress(OSError):
+            _unlock_byte(self._fd)
+        with contextlib.suppress(OSError):
+            os.close(self._fd)
+        self._fd = None
+
+
+def _lock_byte(fd: int) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, _LOCK_OFFSET)
+
+
+def _unlock_byte(fd: int) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.lockf(fd, fcntl.LOCK_UN, 1, _LOCK_OFFSET)
+
+
+def _print_run_line(outcome: runner.RunOutcome) -> None:
+    counts = outcome.counts
+    digest = f" - digest {outcome.digest_path}" if outcome.digest_path else ""
+    print(
+        f"[{to_iso(utcnow(), timespec='seconds')}] run {outcome.run_id}: "
+        f"{outcome.status.value} - {counts.get('items', 0)} items, "
+        f"{counts.get('stories', 0)} stories, {counts.get('summarized', 0)} summarized, "
+        f"{counts.get('notified', 0)} toasts{digest}",
+        flush=True,
+    )
+
+
+def _tick_sleeper(
+    tick_s: float, max_ticks: int | None, stop: Callable[[], None]
+) -> Callable[[float], None]:
+    """``time.sleep``; with ``max_ticks`` (tests, demos) the loop ends after N ticks."""
+    ticks = 0
+
+    def sleep(seconds: float) -> None:
+        nonlocal ticks
+        if max_ticks is not None and seconds == tick_s:
+            ticks += 1
+            if ticks >= max_ticks:
+                stop()
+                return
+        time.sleep(seconds)
+
+    return sleep
+
+
+def serve(*, tick_s: float = 30.0, wake_grace_s: float = 60.0, max_ticks: int | None = None) -> int:
+    """Run on a schedule until Ctrl+C. The kill switch halts runs; the process stays up."""
+    lock = ServeLock(paths.data_dir() / SERVE_LOCK_NAME)
+    if not lock.acquire():
+        pid = lock.holder_pid()
+        print(f"Agentware is already running (pid {pid or '?'}).", file=sys.stderr)
+        return EXIT_ALREADY_RUNNING
+    try:
+        killswitch = KillSwitch()
+        writer = StatusWriter(status_file())
+        settings, _ = load_settings()
+        deps = runner_deps(killswitch=killswitch, status_writer=writer)
+        started = utcnow()
+        with RunTrace.open(
+            paths.traces_dir(),
+            run_id=f"serve_{compact(started)}_{secrets.token_hex(2)}",
+            started_at=started,
+            fallback_dir=paths.fallback_traces_dir(),
+        ) as trace:
+            trace.emit(
+                "serve",
+                "run_start",
+                trigger="serve",
+                version=__version__,
+                interval_min=settings.interval_min,
+                pid=os.getpid(),
+            )
+
+            def run(trigger: str) -> runner.RunOutcome:
+                outcome = runner.run_once(trigger=trigger, deps=deps)
+                _print_run_line(outcome)
+                return outcome
+
+            def publish(snapshot: StatusSnapshot) -> None:
+                writer.update(
+                    state=snapshot.state, step=None, source=None, next_run_at=snapshot.next_run_at
+                )
+
+            scheduler: Scheduler | None = None
+
+            def halt() -> None:
+                if scheduler is not None:
+                    scheduler.stop()
+
+            scheduler = Scheduler(
+                run,
+                connect,
+                killswitch,
+                sleep=_tick_sleeper(tick_s, max_ticks, halt),
+                tick_s=tick_s,
+                wake_grace_s=wake_grace_s,
+                trace=trace,
+                status_writer=publish,
+                status_reader=lambda: writer.snapshot,
+            )
+            print(
+                f"Agentware is running (pid {os.getpid()}): one run every "
+                f"{settings.interval_min} min. Ctrl+C quits, `agentware stop` halts runs, "
+                "`agentware watch` shows live status.",
+                flush=True,
+            )
+            if killswitch.is_stopped():
+                print("Kill switch is active: no runs until `agentware resume`.", flush=True)
+            scheduler.run_forever()
+            trace.emit("serve", "run_end", status="ok")
+        if not killswitch.is_stopped():
+            writer.update(state="idle", step=None, source=None)
+    finally:
+        lock.release()
+    print("Agentware stopped.")
+    return EXIT_OK
+
+
+# --- watch / stories / glossary -------------------------------------------------------
+
+
+def status_line(snapshot: StatusSnapshot | None, now: datetime) -> str:
+    if snapshot is None or snapshot.is_stale(now):
+        return "agent not running"
+    parts = [f"state {snapshot.state}"]
+    if snapshot.state == "running":
+        parts += [f"run {snapshot.run_id}", f"step {snapshot.step or '-'}"]
+        if snapshot.source:
+            parts.append(f"source {snapshot.source}")
+        parts += [f"items {snapshot.items}", f"LLM calls {snapshot.llm_calls}"]
+    if snapshot.usage:
+        parts.append("usage " + ", ".join(f"{k} {v}" for k, v in sorted(snapshot.usage.items())))
+    if snapshot.next_run_at is not None:
+        parts.append(f"next run {to_iso(snapshot.next_run_at, timespec='seconds')}")
+    if snapshot.last_error:
+        parts.append(f"last error: {snapshot.last_error}")
+    return " | ".join(parts)
+
+
+def watch(*, once: bool, interval: float, out: IO[str] | None = None) -> int:
+    """Print ``status.json`` whenever it changes, until Ctrl+C."""
+    stream = out or sys.stdout
+    path = status_file()
+    last: str | None = None
+    try:
+        while True:
+            line = status_line(read_status(path), utcnow())
+            if line != last:
+                print(f"[{to_iso(utcnow(), timespec='seconds')}] {line}", file=stream, flush=True)
+                last = line
+            if once:
+                return EXIT_OK
+            time.sleep(max(0.1, interval))
+    except KeyboardInterrupt:
+        return EXIT_OK
+
+
+def parse_field(value: str) -> Field | None:
+    wanted = value.strip().lower()
+    for field in Field:
+        if wanted in (field.value.lower(), field.name.lower()):
+            return field
+    return None
+
+
+def list_stories(*, field: str | None, topic: str | None, unread: bool, limit: int) -> int:
+    wanted: Field | None = None
+    if field is not None:
+        wanted = parse_field(field)
+        if wanted is None:
+            valid = ", ".join(f.value for f in Field)
+            print(f"error: unknown field {field!r}; valid fields: {valid}", file=sys.stderr)
+            return EXIT_USAGE
     try:
         conn = connect()
     except (StoreLockedError, SchemaTooNewError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-
-    status = RunStatus.RUNNING
-    counts = {"sources": 0, "sources_failed": 0, "items": 0, "stories": 0}
-    collected: CollectResult | None = None
-    processed: PipelineResult | None = None
-    summarized: SummaryResult | None = None
-    usage = ""
-    killswitch.start_watcher()  # `agentware stop` from another terminal cancels this run
-    with (
-        closing(conn),
-        RunTrace.open(
-            paths.traces_dir(),
-            run_id=run_id,
-            started_at=started,
-            fallback_dir=paths.fallback_traces_dir(),
-        ) as trace,
-    ):
-        run_recorded = False
-        trace.emit(
-            "run",
-            "run_start",
-            trigger=trigger,
-            dry_run=dry_run,
-            version=__version__,
-            interval_min=settings.interval_min,
-        )
-        for warning in warnings:
-            trace.emit("config", "warning", message=warning)
-        try:
-            # Inside the try: a locked or broken DB fails the run cleanly (trace + message).
-            repo.start_run(
-                conn,
-                run_id,
-                started_at=started,
-                trace_file=str(trace.path) if trace.path else None,
-            )
-            run_recorded = True
-            killswitch.check()
-            if dry_run:
-                trace.emit(
-                    "collect", "decision", decision="skip", reason="dry run: no network calls"
-                )
+    shown = 0
+    with closing(conn):
+        for story in repo.stories_seen_since(conn, since=utcnow() - timedelta(days=7)):
+            if shown >= max(0, limit):
+                break
+            sid = story.id or 0
+            if wanted is not None and wanted not in story.fields:
+                continue
+            if topic and topic.strip().lower() not in {t.lower() for t in story.topics}:
+                continue
+            if unread and repo.get_user_state(conn, sid).read_at is not None:
+                continue
+            shown += 1
+            summary = repo.get_summary(conn, sid)
+            done = summary is not None and summary.status is SummaryStatus.DONE
+            title = summary.title_en if summary is not None and done and summary.title_en else None
+            label = "" if story.label.value == "none" else f"[{story.label.value.upper()}] "
+            fields = " · ".join(f.value for f in story.fields) or "-"
+            if done:
+                state = "summary done"
             else:
-                keys = load_keys()
-                with _gateway(conn, trace, killswitch, settings) as gateway:
-                    collected = _collect(conn, trace, killswitch, gateway, keys, only=only)
-                    counts["sources"] = collected.count("ok")
-                    counts["sources_failed"] = collected.count("error")
-                    counts["items"] = len(collected.items)
-                    if not sources_only:
-                        killswitch.check()
-                        now = utcnow()
-                        processed = pipeline.process(
-                            collected.items,
-                            conn=conn,
-                            trace=trace,
-                            now=now,
-                            settings=settings,
-                            embedder=load_embedder(trace),
-                        )
-                        counts["dropped"] = processed.dropped
-                        counts["stories_new"] = len(processed.created)
-                        killswitch.check()
-                        summarized, usage = _summarize(
-                            conn,
-                            trace,
-                            killswitch,
-                            gateway,
-                            settings,
-                            keys,
-                            processed.stories_needing_summary,
-                            ambiguous=processed.ambiguous_story_ids,
-                        )
-                        counts["summaries_done"] = len(summarized.done)
-                        counts["summaries_pending"] = len(summarized.pending)
-                        # Importance from the summaries feeds the ranking.
-                        processed.ranked = rank_stories(conn, now=utcnow(), weights=settings.rank)
-                        counts["stories"] = len(processed.ranked)
-                        # Never raises: a failed cleanup/backup is traced, the run stays OK.
-                        pipeline.maintenance(
-                            conn,
-                            trace=trace,
-                            now=now,
-                            settings=settings,
-                            backups_dir=paths.backups_dir(),
-                        )
-            status = RunStatus.OK
-        except KillSwitchTriggered as exc:
-            status = RunStatus.KILLED
-            trace.emit("run", "error", error="KillSwitchTriggered", message=str(exc))
-        except Exception as exc:  # recorded in the trace, never swallowed silently
-            status = RunStatus.FAILED
-            trace.emit("run", "error", error=type(exc).__name__, message=str(exc))
-        finally:
-            killswitch.stop_watcher()
-            finished = utcnow()
-            if run_recorded:
-                try:
-                    repo.finish_run(
-                        conn, run_id, status=status, finished_at=finished, counts=counts
-                    )
-                except sqlite3.Error as exc:
-                    if status is RunStatus.OK:  # a killed run stays KILLED
-                        status = RunStatus.FAILED
-                    trace.emit("run", "error", error=type(exc).__name__, message=str(exc))
-            trace.emit(
-                "run",
-                "run_end",
-                status=status.value,
-                counts=counts,
-                ms=int((finished - started).total_seconds() * 1000),
-            )
-        trace_note = str(trace.path) if trace.path else "(trace kept in memory only)"
-        if status is RunStatus.OK and collected is not None:
-            _print_collect(collected)
-            if processed is not None:
-                if summarized is not None:
-                    _print_summary(summarized, usage)
-                _print_pipeline(conn, processed)
-
-    if status is RunStatus.KILLED:
-        print(f"Run {run_id} stopped by kill switch. Run `agentware resume` to allow runs.")
-        print(f"Trace: {trace_note}")
-        return EXIT_KILLED
-    if status is RunStatus.FAILED:
-        print(f"Run {run_id} failed; see the trace: {trace_note}", file=sys.stderr)
-        return EXIT_ERROR
-    label = " (dry run)" if dry_run else " (sources only)" if sources_only else ""
-    print(f"Run {run_id} finished: {status.value}{label}")
-    print(f"Trace: {trace_note}")
+                state = (
+                    f"no summary ({summary.reason if summary and summary.reason else 'pending'})"
+                )
+            print(f"{shown:>2}. {label}{(title or story.title)[:100]}")
+            print(f"    #{sid} | {fields} | score {story.score:.4f} | {state}")
+    if shown == 0:
+        print("No stories match.")
     return EXIT_OK
+
+
+def glossary(argv: Sequence[str]) -> int:
+    from agentware.glossary.__main__ import main as glossary_main
+
+    try:
+        return glossary_main(list(argv) or ["list"])
+    except SystemExit as exc:  # argparse inside the glossary CLI (bad arguments, --help)
+        return exc.code if isinstance(exc.code, int) else EXIT_USAGE
+
+
+# --- other commands -------------------------------------------------------------------
 
 
 def summarize_stored(*, limit: int | None) -> int:
@@ -474,6 +705,15 @@ def summarize_stored(*, limit: int | None) -> int:
     return EXIT_OK if result.done or not todo else EXIT_ERROR
 
 
+def _parse_iso(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        return from_iso(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 def show_status() -> int:
     killswitch = KillSwitch()
     try:
@@ -484,6 +724,9 @@ def show_status() -> int:
     with closing(conn):
         sources = repo.list_source_statuses(conn)
         runs = repo.list_runs(conn, limit=5)
+        paused = repo.get_setting(conn, KEY_PAUSED) == "1"
+        next_run = _parse_iso(repo.get_setting(conn, KEY_NEXT_RUN_AT))
+    snapshot = read_status(status_file())
 
     print(f"Agentware {__version__}")
     print(f"  Data dir:    {paths.data_dir()}")
@@ -492,6 +735,11 @@ def show_status() -> int:
         print("  Kill switch: ACTIVE - runs are blocked (`agentware resume` to clear)")
     else:
         print("  Kill switch: off")
+    print(f"  Agent:       {status_line(snapshot, utcnow())}")
+    schedule = "PAUSED" if paused else "on"
+    if next_run is not None:
+        schedule += f", next run {to_iso(next_run, timespec='seconds')}"
+    print(f"  Schedule:    {schedule}")
 
     print("Sources:")
     if not sources:

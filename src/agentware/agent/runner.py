@@ -454,7 +454,8 @@ def run_once(
                         conn, run_id, status=status, finished_at=finished, counts=run.counts
                     )
                 except sqlite3.Error as exc:
-                    status = RunStatus.FAILED
+                    if status is not RunStatus.KILLED:  # a killed run stays KILLED
+                        status = RunStatus.FAILED
                     error = f"{type(exc).__name__}: {exc}"
                     trace.emit("run", "error", error=type(exc).__name__, message=str(exc))
             trace.emit(

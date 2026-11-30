@@ -73,8 +73,13 @@ def test_resume_clears_kill_switch() -> None:
     assert cli.main(["run", "--once", "--dry-run"]) == cli.EXIT_OK
 
 
-def test_run_without_once_is_a_usage_error() -> None:
-    assert cli.main(["run"]) == cli.EXIT_USAGE
+def test_run_without_once_starts_serve(capsys: pytest.CaptureFixture[str]) -> None:
+    cli.main(["stop"])  # kill switch on: the scheduler ticks but never runs
+    assert cli.main(["run", "--tick-s", "0.01", "--max-ticks", "2"]) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Agentware is running" in out and "Kill switch is active" in out
+    with closing(connect()) as db:
+        assert repo.list_runs(db) == []
 
 
 def test_unreadable_settings_give_defaults_and_trace_warning(traces_path: Path) -> None:
