@@ -3,6 +3,9 @@ import { IconArrowLeft, IconBookmark, IconExternalLink } from "icons";
 import { Button, Text, TextHeading, TextSmall, TextSmallStrong } from "primitives";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
+import { PaperCard } from "../components/PaperCard";
+import { StoryActions } from "../components/StoryActions";
+import { WhyLine } from "../components/WhyLine";
 import { TermPopover } from "../components/TermPopover";
 import { age, sourcesLabel, topicName } from "../copy";
 import type { StoryDetail } from "../types";
@@ -112,6 +115,9 @@ export function Story({
         )}
       </section>
 
+      <PaperCard storyId={card.id} />
+      <WhyLine storyId={card.id} />
+
       <div className="detail-actions">
         {d.links[0] && (
           <Button size="small" onPress={() => void open(d.links[0].url)}>
@@ -123,6 +129,7 @@ export function Story({
           <IconBookmark />
           {card.saved ? "Saved" : "Save"}
         </Button>
+        <StoryActions storyId={card.id} />
       </div>
 
       <section className="story-list">

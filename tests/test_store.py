@@ -417,3 +417,12 @@ def test_success_with_keep_note_keeps_previous_note(conn: sqlite3.Connection) ->
     assert kept.last_error == "moved to X"
     cleared = repo.record_source_result(conn, "hn", ok=True, at=T0)
     assert cleared.last_error is None
+
+
+def test_depth_plan_tables_exist(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "t.db")
+    names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    paper = {"paper_meta", "paper_authors", "threads", "thread_papers", "followed_authors"}
+    reader = {"feedback", "profiles", "profile_seeds", "queue", "takeaways", "review_cards"}
+    reader |= {"ideas", "idea_links", "deadlines"}
+    assert paper <= names and reader <= names

@@ -34,6 +34,13 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — DEPTH-PLAN Wave 0: shared seams (done by Track 1)
+- **Models/agents:** Sonnet (direct)
+- **Done:** migrations `0003_paper.sql` (Track 1) and `0004_reader.sql` (Track 2) registered; `api.semanticscholar.org` added to the POST allowlist (SAFETY.md updated; OpenAlex/HF/arXiv/deadline list are GET-only so need no entry); `ui/reader_paper.py` (holds Activity) and `ui/reader_learn.py` mixins; TS `types/paper.ts`, `types/learn.ts`, `fake/paper.ts`, `fake/learn.ts`, `Api = ReaderApi & PaperApi & LearnApi`; empty slots `PaperCard`, `StoryActions`, `WhyLine`, `ScholarSettings`, `LearnSettings` rendered in Story/Settings; empty screens `Threads`, `Review` routed but **not in the nav** (an empty page would be visible to users; add the nav entry when the screen has content).
+- **Tests:** ruff, mypy clean; pytest 832 passed / 2 skipped; `npm run typecheck` OK; Playwright 16/16.
+- **Open:** teammate must rebase on this commit before starting Track 2. Not pushed.
+- **Next:** Track 1 task 2, the `scholar/` layer.
+
 ### 2026-11-30 — DEPTH-PLAN Track 1, part 1: A1 Activity "What came in"
 - **Models/agents:** Sonnet (direct, no orchestrate workflow, as asked)
 - **Done:** Activity page now lists, per source, the new stories of the current/last check (titles open the story) plus an "Also checked … nothing new" line; the log lines are gone from the Activity payload (they stay in `run_progress` and the trace). Not done: Wave 0 seams (§10.1, a joint step with the teammate) and Track 1 tasks 2-5.

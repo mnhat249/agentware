@@ -19,6 +19,8 @@ import {
 } from "primitives";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { LearnSettings } from "../settings/LearnSettings";
+import { ScholarSettings } from "../settings/ScholarSettings";
 import type { Settings, Term } from "../types";
 
 const FREQUENCY = [
@@ -154,6 +156,9 @@ export function SettingsPage({ onRunSetup, onActivity }: { onRunSetup: () => voi
           <TextSmallStrong>{summaries === "on" ? "✓ On" : "Off"}</TextSmallStrong>
         </div>
       </section>
+
+      <ScholarSettings />
+      <LearnSettings />
 
       <Accordion>
         <AccordionItem title="What leaves this computer">

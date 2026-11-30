@@ -1,4 +1,6 @@
 // Shapes returned by the Python bridge (src/agentware/ui/bridge.py → agentware.app).
+import type { LearnApi } from "./types/learn";
+import type { PaperApi } from "./types/paper";
 
 export type ReadFilter = "all" | "unread" | "saved";
 
@@ -217,32 +219,6 @@ export interface SetupState {
   notify: boolean;
 }
 
-/** What one source brought in the current or last check. */
-export interface ActivityUpdate {
-  source_id: string;
-  source: string;
-  state: "running" | "ok" | "error" | "skipped" | string;
-  fetched: number;
-  new: { id: number; title: string }[];
-  more: number;
-}
-
-export interface ActivityView {
-  status: ReaderStatus;
-  now: {
-    items: number;
-    sources_total?: number;
-    sources_ok?: number;
-    sources_failed?: string[];
-    merged?: number;
-    dropped?: number;
-    new_stories?: number;
-    finished?: boolean;
-  };
-  updates: ActivityUpdate[];
-  history: { started_at: string; result: string; new_stories: number; problems: number }[];
-}
-
 export interface TermMeaning {
   id: number;
   term: string;
@@ -258,7 +234,6 @@ export interface ReaderApi {
   check_now(): Promise<{ check: string; agent_started: boolean }>;
   stop_agent(): Promise<ReaderStatus>;
   start_agent_again(): Promise<ReaderStatus>;
-  activity(): Promise<ActivityView>;
   briefing(topic: string | null): Promise<Briefing>;
   saved(): Promise<ReaderCard[]>;
   term(id: number): Promise<TermMeaning | null>;
@@ -270,7 +245,7 @@ export interface ReaderApi {
   summaries(): Promise<"on" | "off">;
 }
 
-export interface Api extends ReaderApi {
+export interface Api extends ReaderApi, PaperApi, LearnApi {
   app_state(): Promise<AppState>;
   filter_options(): Promise<FilterOptions>;
   list_stories(filt: StoryFilter | null, page: number): Promise<StoryPage>;
@@ -305,3 +280,6 @@ export interface Api extends ReaderApi {
   onboarding(): Promise<{ done: boolean; keys: Record<string, boolean> }>;
   finish_onboarding(startRun: boolean): Promise<Result & { run: string | null; started?: boolean }>;
 }
+
+export * from "./types/paper";
+export * from "./types/learn";

@@ -1,5 +1,7 @@
 // Sample data for `npm run dev` in a browser and for screenshot tests. The titles are real
 // stories from a run on 2026-11-30 (docs/ui/FIGMA_PLAN.md); counts are illustrative.
+import { learnFake } from "./fake/learn";
+import { paperFake } from "./fake/paper";
 import type {
   Api,
   AppState,
@@ -201,6 +203,8 @@ const detail = (c: StoryCard): StoryDetail => ({
 });
 
 export const fakeApi: Api = {
+  ...paperFake,
+  ...learnFake,
   async app_state() {
     return appState();
   },

@@ -7,6 +7,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { statusLine } from "./copy";
 import { Activity } from "./screens/Activity";
+import { Review } from "./screens/Review";
+import { Threads } from "./screens/Threads";
 import { Following } from "./screens/Following";
 import { Saved } from "./screens/Saved";
 import { SettingsPage } from "./screens/SettingsPage";
@@ -15,7 +17,7 @@ import { Story } from "./screens/Story";
 import { Today } from "./screens/Today";
 import type { ReaderStatus } from "./types";
 
-type Page = "today" | "saved" | "following" | "activity" | "settings";
+type Page = "today" | "saved" | "following" | "activity" | "settings" | "threads" | "review";
 type Screen = { name: Page; termId?: number } | { name: "story"; id: number; back: Page };
 
 const NAV: { id: Page; label: string; icon: ReactNode }[] = [
@@ -29,6 +31,8 @@ const BACK_LABEL: Record<Page, string> = {
   saved: "Saved",
   following: "Following",
   activity: "Activity",
+  threads: "Threads",
+  review: "Review",
   settings: "Settings",
 };
 const CHECK_NOTES: Record<string, string> = {
@@ -124,6 +128,10 @@ export default function App() {
     body = <Saved onOpen={openStory} />;
   } else if (screen.name === "following") {
     body = <Following key={screen.termId ?? "all"} termId={screen.termId} />;
+  } else if (screen.name === "threads") {
+    body = <Threads />;
+  } else if (screen.name === "review") {
+    body = <Review />;
   } else if (screen.name === "activity") {
     body = <Activity onOpen={openStory} />;
   } else {

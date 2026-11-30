@@ -3,7 +3,7 @@
 - GET to any ``http``/``https`` URL (sources are public feeds and pages).
 - POST only over ``https``, on the default port, without user info in the URL, and only to
   hosts that exactly equal one of :data:`POST_ALLOWED_HOSTS` (the two LLM APIs and
-  Keenable). Hosts are compared case-insensitively.
+  Keenable and Semantic Scholar's POST endpoints). Hosts are compared case-insensitively.
 - Every other method is refused everywhere.
 
 The allowlist is a frozen constant in code, not a setting: a prompt injection or a bad
@@ -16,7 +16,12 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 POST_ALLOWED_HOSTS: frozenset[str] = frozenset(
-    {"generativelanguage.googleapis.com", "api.groq.com", "api.keenable.ai"}
+    {
+        "generativelanguage.googleapis.com",
+        "api.groq.com",
+        "api.keenable.ai",
+        "api.semanticscholar.org",  # batch + recommendations endpoints are POST
+    }
 )
 GET_SCHEMES: frozenset[str] = frozenset({"http", "https"})
 
