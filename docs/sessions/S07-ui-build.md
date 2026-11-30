@@ -39,9 +39,9 @@ Usefulness and the demo: the window is how you read the digest every day.
 | T00 | ✅ built | `src/agentware/ui/{bridge,shell,__main__}.py`, `agentware ui [--large] [--pin] [--debug]`, `[ui]` extra = `pywebview>=5`; 8 tests in `tests/ui/test_bridge.py` (JSON-safe results, filter saved, links only from the story's own sources, kill switch, run progress accumulates and hides secrets) |
 | T01 | ✅ built | `ui/web/` Vite + React 18; SDS vendored unmodified from `github.com/figma/sds` @ `05525f7` (MIT) into `ui/web/src/sds/`; `react-aria-components` pinned to the SDS lockfile (1.13.0); Inter bundled; build goes to `src/agentware/ui/static/` (committed so the judges need no Node). `npm run typecheck` checks our files (6 known upstream type errors in vendored `Button.tsx` / `AnchorOrButton.tsx` are reported, not fixed). Code Connect not done. |
 | T02 | ✅ built | read filter (Tag Toggle Group), source + field + your-topic (Select Field), Story Card (Figma node 2:668), pager, state banner (Notification) |
-| T03 | 🟡 basic | Story detail: tags, summary / source text, source links via `open_link`, save, mark unread; glossary popover not yet |
+| T03 | ✅ built | Story detail: tags + topics, summary or source text, glossary terms in the text open the term (no modal), Open original + every source via `open_link`, save, mark unread; large window shows it next to the list |
 | T04 | ✅ built | Run monitor: state tag, Stop run / Resume (kill switch), step progress bar, counters, per-source table, live log; polls every second |
-| T05 | 🟡 4 of 5 built | Navigation menu (SDS MenuButton). Glossary: search + field filter, term detail with its stories, Review tab (approve / reject). Sources: on/off (SDS Switch), health, add / remove your own feeds. Runs: history table (audit trail). Settings: schedule on/off + interval, retention, notification limits and quiet hours, your topics, AI key status (never values), usage today. **Onboarding not built** (the Feed banners cover first run / no key). |
+| T05 | ✅ built | Onboarding (UC-001: what leaves the machine, key status, Start first run → starts the agent + requests a run → Run monitor), navigation (SDS MenuButton compact, SDS Navigation rail large), Glossary (search, field, term detail, Review), Sources (switches, add / remove your feeds), Runs, Settings (schedule, retention, notifications, topics, key status, usage); Start agent action when no `serve` is alive |
 | T06 | ✅ built | `ui/web/tests/screens.spec.ts` (Playwright, the Edge that ships with Windows — no browser download): 7 screens × light/dark = 14 tests against the built app with the fake bridge, 400×680. Each checks its key content, one interaction (Saved filter, Stop/Resume, search + approve, bad feed URL refused, invalid interval refused) and no page/console errors, and writes a screenshot to `docs/ui/screens/`. Run: `cd ui/web && npm run build && npm run test:screens`. |
 
 ## Tasks (draft — finalised when the Figma screens are signed off)
@@ -57,10 +57,10 @@ Usefulness and the demo: the window is how you read the digest every day.
 | T06 | Screenshot tests of every screen in light and dark (Playwright against the built web app with a fake bridge) | sonnet | 2 | `tests/ui/**`, `ui/web/tests/**` |
 
 ## Definition of done (final list written in S06)
-- [ ] Every screen and state from the design implemented, light and dark.
-- [x] Screenshots of every screen committed to `docs/ui/screens/` (compact, light + dark; large size not captured yet).
-- [ ] `RC all` passes; UI tests pass.
-- [ ] 🧑 You compared the app with the Figma file and approved.
+- [x] Every screen and state from the design implemented, light and dark (`docs/ui/DESIGN.md`; Figma has the Feed frame only — Figma plan limit).
+- [x] Screenshots of every screen committed to `docs/ui/screens/` (compact and large, light + dark).
+- [x] `RC all` passes; UI tests pass (pytest, ruff, mypy; Playwright + axe-core 20/20).
+- [ ] 🧑 You compared the app with the Figma file and approved. **(open — your review; Code Connect blocked by the Figma Starter plan, mapping kept in `docs/ui/DESIGN.md`)**
 
 ## Human gates
 Approve the S07 plan written from S06; approve the result against Figma.

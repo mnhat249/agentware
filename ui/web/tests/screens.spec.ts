@@ -1,5 +1,6 @@
 // Every screen renders its key content from the fake bridge, in light and dark, without
 // page errors; a screenshot of each is written to docs/ui/screens/ (S07 definition of done).
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,9 +21,16 @@ async function menu(page: Page, item: string) {
   await page.getByRole("menuitem", { name: item }).click();
 }
 
-async function shot(page: Page, name: string) {
+/** Screenshot the screen and run axe-core (WCAG 2.1 A/AA) on it: serious or critical
+ * violations fail the test (UX-FLOWS §5, accessibility first). */
+async function shot(page: Page, name: string, size = "compact") {
   const theme = test.info().project.name;
-  await page.screenshot({ path: path.join(SHOTS, `${name}-compact-${theme}.png`) });
+  await page.screenshot({ path: path.join(SHOTS, `${name}-${size}-${theme}.png`) });
+  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  const bad = result.violations
+    .filter((v) => v.impact === "serious" || v.impact === "critical")
+    .map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.html.slice(0, 120)).slice(0, 3).join(" | ")})`);
+  expect(bad, `accessibility on ${name} (${theme})`).toEqual([]);
 }
 
 test("feed", async ({ page }) => {
@@ -37,6 +45,47 @@ test("feed", async ({ page }) => {
   await expect(page.getByText("Supercharging transformer residual connections")).toBeVisible();
   await expect(page.getByText("Claude and I found a dwarf planet candidate")).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("onboarding", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/?fake&first");
+  await expect(page.getByRole("heading", { name: "Welcome to Agentware" })).toBeVisible();
+  await expect(page.getByText("What leaves this computer")).toBeVisible();
+  await expect(page.getByText("Not set").first()).toBeVisible();
+  await shot(page, "onboarding");
+  await page.getByRole("button", { name: "Start first run" }).click();
+  await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("glossary term from the story text", async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole("button", { name: "Inkling-2-Mini (6 quantized uploads merged)" }).click();
+  await page.getByRole("button", { name: "GGUF: open in the glossary" }).click();
+  await expect(page.getByText("A file format for running quantized models locally")).toBeVisible();
+  await expect(page.getByText("Seen in 1 story")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test.describe("large window", () => {
+  test.use({ viewport: { width: 1200, height: 800 } });
+
+  test("feed and story side by side, left rail", async ({ page }) => {
+    const errors = await open(page);
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Menu" })).toHaveCount(0);
+    await shot(page, "feed", "large");
+    await page.getByRole("button", { name: "Inkling-2-Mini (6 quantized uploads merged)" }).click();
+    await expect(page.getByRole("heading", { name: "Inkling-2-Mini (6 quantized uploads merged)" })).toBeVisible();
+    await expect(page.getByText("Claude and I found a dwarf planet candidate")).toBeVisible(); // list stays
+    await shot(page, "story-detail", "large");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Run monitor" }).click();
+    await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
+    await shot(page, "run-monitor", "large");
+    expect(errors).toEqual([]);
+  });
 });
 
 test("story detail", async ({ page }) => {

@@ -6,6 +6,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from agentware.app import monitor
 from agentware.app.service import AppService
 from agentware.models import Field, StoryLabel
 from agentware.safety.killswitch import KillSwitch
@@ -103,6 +104,48 @@ def test_custom_topics_and_feeds(db: sqlite3.Connection, tmp_path: Path) -> None
     assert b.add_topic("Empty", [])["ok"] is False
     assert b.remove_topic("robots") == {"ok": True}
     assert b.remove_custom_feed("hackernews")["ok"] is False  # built-in sources stay
+
+
+class FakeProc:
+    def __init__(self) -> None:
+        self.alive = True
+
+    def poll(self) -> int | None:
+        return None if self.alive else 0
+
+
+def test_agent_off_state_and_start_agent_once(db: sqlite3.Connection) -> None:
+    spawned: list[FakeProc] = []
+
+    def spawn() -> FakeProc:
+        spawned.append(FakeProc())
+        return spawned[-1]
+
+    b = Bridge(service=AppService(clock=clock, key_lookup=lambda: {}), spawn_agent=spawn)
+    state = b.app_state()  # no status.json: no serve process
+    assert state["primary"] == "agent_off" and state["action"] == "start_agent"
+    assert b.start_agent() == {"ok": True, "started": True}
+    assert b.start_agent() == {"ok": True, "started": False}  # still alive: no second copy
+    spawned[0].alive = False
+    assert b.start_agent()["started"] is True and len(spawned) == 2
+
+    write_status("idle", updated=NOW)  # a live agent: nothing to start
+    live = Bridge(service=AppService(clock=clock, key_lookup=lambda: {}), spawn_agent=spawn,
+                  status=lambda: monitor.run_status(now=NOW))  # fmt: skip
+    assert live.app_state()["primary"] != "agent_off"
+    assert live.start_agent() == {"ok": True, "started": False} and len(spawned) == 2
+
+
+def test_onboarding_starts_the_agent_and_requests_a_run(db: sqlite3.Connection) -> None:
+    spawned: list[FakeProc] = []
+    b = Bridge(service=AppService(clock=clock, key_lookup=lambda: {}),
+               spawn_agent=lambda: spawned.append(FakeProc()) or spawned[-1])  # fmt: skip
+    assert b.onboarding()["done"] is False
+    out = b.finish_onboarding(True)
+    assert out["ok"] and out["run"] == "requested" and out["started"] is True
+    assert b.onboarding()["done"] is True
+    KillSwitch().stop()
+    assert b.finish_onboarding(True)["run"] == "killed"
 
 
 def test_built_ui_is_packaged() -> None:

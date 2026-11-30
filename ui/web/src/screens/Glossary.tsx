@@ -22,7 +22,15 @@ import type { Term, TermDetail } from "../types";
 
 const ANY = "__any__";
 
-export function Glossary({ onBack, onOpenStory }: { onBack: () => void; onOpenStory: (id: number) => void }) {
+export function Glossary({
+  onBack,
+  onOpenStory,
+  termId,
+}: {
+  onBack: () => void;
+  onOpenStory: (id: number) => void;
+  termId?: number;
+}) {
   const [query, setQuery] = useState("");
   const [field, setField] = useState<string | null>(null);
   const [terms, setTerms] = useState<Term[]>([]);
@@ -33,6 +41,10 @@ export function Glossary({ onBack, onOpenStory }: { onBack: () => void; onOpenSt
   useEffect(() => {
     void api().then((a) => a.filter_options().then((o) => setFields(o.fields)));
   }, []);
+
+  useEffect(() => {
+    if (termId !== undefined) void api().then((a) => a.get_term(termId).then(setOpen));
+  }, [termId]);
 
   useEffect(() => {
     const t = window.setTimeout(async () => {
@@ -55,7 +67,11 @@ export function Glossary({ onBack, onOpenStory }: { onBack: () => void; onOpenSt
     const t = open.term;
     return (
       <div className="monitor">
-        <BackBar title={t.term} subtitle={t.expansion ?? undefined} onBack={() => setOpen(null)} />
+        <BackBar
+          title={t.term}
+          subtitle={t.expansion ?? undefined}
+          onBack={() => (termId !== undefined ? onBack() : setOpen(null))}
+        />
         <section className="detail-section">
           <Text>{t.explanation}</Text>
           <div className="detail-tags">

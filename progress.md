@@ -17,7 +17,7 @@
 | Trace + audit + kill switch + monitoring + egress guardrail | ✅ code done | JSONL traces, `agentware stop` (killed < 2 s, tested), `watch` live status, `safety/egress.py` allowlist |
 | Trap Pack results in `tests/` | 🟡 harness + samples done | `tests/trap_pack/RESULTS.md` (samples 20/20 after the injection-obedience fix); **official inputs not supplied yet** |
 | README / AGENT.md / SAFETY.md | 🟡 README draft | |
-| S07 UI build (pywebview + SDS React) | 🟡 Feed, Story detail, Run monitor + kill switch built | `agentware ui`; T05 screens, Code Connect, screenshot tests open; not committed |
+| S07 UI build (pywebview + SDS React) | ✅ built, waiting for your review | `agentware ui`; 9 screens incl. Onboarding, compact + large, light + dark; Playwright + axe 20/20; Code Connect blocked by the Figma plan (map in `docs/ui/DESIGN.md`) |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
 
@@ -33,11 +33,18 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 13:00 UTC — S07 completed (all screens, large window, accessibility)
+- **Models/agents:** Opus 5.5 (main session); UI rules from the S06 skills (impeccable, ui-ux-pro-max, Vercel web-design-guidelines, ux-flow-designer) via UX-FLOWS §5; axe-core for accessibility.
+- **Done:** Onboarding (UC-001, Start first run starts the agent and requests a run), **Start agent** action and `agent_off` state when no `serve` process is alive (bridge, spawns `agentware serve` once), glossary terms in the story text open the term, Open original, Feed empty states (all read / no match + Clear filters / no stories + Run now), Run monitor "Open feed" when the run ends, header shows the kill switch, large window (SDS Navigation rail + list and story side by side), tabular numerals, reduced motion. axe-core found 2 contrast failures (secondary text on the page background 4.3:1; SDS danger button 3.6:1) → fixed by remapping to other SDS tokens. `docs/ui/DESIGN.md` (spec + Figma→code map in place of Code Connect) and `docs/ui/DESIGN_REVIEW.md`. Code Connect: blocked (Figma Starter, View seat, MCP call limit).
+- **Tests run:** `ruff check` → All checks passed · `mypy src` → no issues in 79 files · `pytest -q` → 749 passed, 2 skipped · `npm run typecheck` → OK · `npm run build` → OK · `npx playwright test` (Edge, light + dark, compact + large, axe-core WCAG 2.1 AA) → 20 passed.
+- **Open:** your review of the app / screenshots (S07 human gate); tray state of the kill switch (S08). Not pushed.
+
 ### 2026-11-30 11:45 UTC — Push + S07 T06 screen tests
 - **Models/agents:** Opus 5.5 (main session)
 - **Done:** pushed `39f67e5` (your OK). Added Playwright screen tests (`ui/web/tests/screens.spec.ts`, `playwright.config.ts`) using the installed Microsoft Edge: Feed, Story detail, Run monitor (+ stopped), Glossary (+ review), Sources, Runs, Settings in light and dark at 400×680, each with content checks, one interaction and a no-errors check; 18 screenshots in `docs/ui/screens/`. Fixed a favicon 404 the tests caught (`<link rel="icon" href="data:,">`).
 - **Tests run:** `npx playwright test` → 14 passed (13.0 s); `npm run build` → OK.
 - **Open:** Onboarding; Code Connect; large-window screenshots; glossary popover; real-window check with your data.
+- **Pushed:** `3723ea0` to `origin/s06-ui` (your OK, 11:50 UTC).
 - **Next:** your review of the screenshots; then the open items.
 
 ### 2026-11-30 11:20 UTC — Push + S07 T05 screens

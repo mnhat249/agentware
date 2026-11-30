@@ -51,6 +51,8 @@ let settings: Settings = {
   notify: { max_per_hour: 3, max_per_day: 15, quiet_hours_start: "23:00", quiet_hours_end: "07:00" },
 };
 let paused = false;
+// `?fake&first` shows the first-run onboarding; plain `?fake` starts on the Feed.
+let onboarded = !new URLSearchParams(globalThis.location?.search ?? "").has("first");
 
 const card = (
   id: number,
@@ -85,7 +87,11 @@ const stories: StoryCard[] = [
   card(3, "hot", "TrojanMaxxing: One-shotting VLM backdoors with weight-space programming", ["Hacker News"], ["Multimodal"], 9, { read: true }),
   card(4, "notable", "Supercharging transformer residual connections", ["Google Research", "Bluesky"], [], 30, { saved: true }),
   card(5, "notable", "Crowdsourcing AI Agents to Solve P Equals NP", ["Hacker News"], ["Agents"], 11),
-  card(6, "none", "Inkling-2-Mini (6 quantized uploads merged)", ["Hugging Face"], ["NLP"], 20),
+  card(6, "none", "Inkling-2-Mini (6 quantized uploads merged)", ["Hugging Face"], ["NLP"], 20, {
+    summary_status: "done",
+    pending_reason: null,
+    intro: "Six GGUF and LoRA uploads of one small language model, merged into a single story.",
+  }),
   card(7, "none", "Gemma 3 QAT checkpoints", ["Hugging Face"], ["NLP"], 22),
 ];
 
@@ -148,11 +154,17 @@ const appState = (): AppState => ({
   run_state: killed ? "killed" : "idle",
 });
 
+const findTerms = (text: string) =>
+  terms.flatMap((t) => {
+    const start = text.indexOf(t.term);
+    return start < 0 ? [] : [{ start, end: start + t.term.length, term_id: t.id, text: t.term }];
+  }).sort((a, b) => a.start - b.start);
+
 const detail = (c: StoryCard): StoryDetail => ({
   card: { ...c, read: true },
-  whats_new: null,
-  what_for: null,
-  model: null,
+  whats_new: c.summary_status === "done" ? "Quantized builds for laptops, from 2 to 8 bits." : null,
+  what_for: c.summary_status === "done" ? "Running the model locally without a GPU." : null,
+  model: c.summary_status === "done" ? "gemini-3.5-flash-lite" : null,
   links: c.sources.map((s, i) => ({
     source_id: s.toLowerCase().replace(/\W+/g, ""),
     name: s,
@@ -160,7 +172,7 @@ const detail = (c: StoryCard): StoryDetail => ({
   })),
   feed_text:
     "Shown because no summary exists yet. This is the first lines of the item as the source published them.",
-  intro_terms: [],
+  intro_terms: findTerms(c.intro ?? ""),
 });
 
 export const fakeApi: Api = {
@@ -310,5 +322,15 @@ export const fakeApi: Api = {
     const t = terms.find((x) => x.id === id);
     if (t) t.status = decision === "approve" ? "approved" : "rejected";
     return { ok: true };
+  },
+  async start_agent() {
+    return { ok: true, started: false };
+  },
+  async onboarding() {
+    return { done: onboarded, keys: await this.key_status() };
+  },
+  async finish_onboarding(startRun) {
+    onboarded = true;
+    return { ok: true, run: startRun ? "requested" : null, started: startRun };
   },
 };

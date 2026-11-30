@@ -17,10 +17,12 @@ export function summaryLine(card: Card): string {
 
 export function StoryCard({
   card,
+  selected = false,
   onOpen,
   onToggleSaved,
 }: {
   card: Card;
+  selected?: boolean;
   onOpen: (id: number) => void;
   onToggleSaved: (id: number) => void;
 }) {
@@ -32,8 +34,9 @@ export function StoryCard({
   ].filter(Boolean);
   return (
     <article
-      className={`story-card${card.read ? " is-read" : ""}`}
+      className={`story-card${card.read ? " is-read" : ""}${selected ? " is-selected" : ""}`}
       aria-label={card.title}
+      aria-current={selected || undefined}
     >
       <div className="story-card-top">
         {label && (

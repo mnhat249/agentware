@@ -17,7 +17,59 @@ import type { FilterOptions, ReadFilter, StoryFilter, StoryPage } from "../types
 
 const ANY = "__any__";
 
-export function Feed({ onOpen, refreshKey }: { onOpen: (id: number) => void; refreshKey: number }) {
+function EmptyState({
+  filter,
+  nextRun,
+  onClear,
+  onRunNow,
+}: {
+  filter: StoryFilter;
+  nextRun: string;
+  onClear: () => void;
+  onRunNow: () => void;
+}) {
+  const narrowed = filter.source || filter.topic || filter.field;
+  if (narrowed || filter.read === "saved") {
+    return (
+      <div className="empty">
+        <Text>{filter.read === "saved" && !narrowed ? "No saved stories." : "No stories match these filters."}</Text>
+        <Button variant="neutral" size="small" onPress={onClear}>
+          Clear filters
+        </Button>
+      </div>
+    );
+  }
+  if (filter.read === "unread") {
+    return (
+      <div className="empty">
+        <Text>You're up to date.</Text>
+        <TextSmall className="muted">{nextRun || "New stories arrive with the next run."}</TextSmall>
+      </div>
+    );
+  }
+  return (
+    <div className="empty">
+      <Text>No stories yet. The first run takes about a minute.</Text>
+      <Button size="small" onPress={onRunNow}>
+        Run now
+      </Button>
+    </div>
+  );
+}
+
+export function Feed({
+  onOpen,
+  refreshKey,
+  nextRun,
+  onRunNow,
+  selectedId,
+}: {
+  onOpen: (id: number) => void;
+  refreshKey: number;
+  nextRun: string;
+  onRunNow: () => void;
+  selectedId?: number;
+}) {
   const [page, setPage] = useState<StoryPage | null>(null);
   const [options, setOptions] = useState<FilterOptions>({ sources: [], fields: [], topics: [] });
 
@@ -104,19 +156,23 @@ export function Feed({ onOpen, refreshKey }: { onOpen: (id: number) => void; ref
       </div>
 
       {page && page.items.length === 0 && (
-        <div className="empty">
-          <Text>No stories match.</Text>
-          <TextSmall className="muted">
-            {filter.read === "saved"
-              ? "Save a story with the bookmark to keep it here."
-              : "Try another filter, or wait for the next run."}
-          </TextSmall>
-        </div>
+        <EmptyState
+          filter={filter}
+          nextRun={nextRun}
+          onClear={() => change({ read: "all", source: null, topic: null, field: null })}
+          onRunNow={onRunNow}
+        />
       )}
 
       <div className="story-list">
         {page?.items.map((card) => (
-          <StoryCard key={card.id} card={card} onOpen={onOpen} onToggleSaved={toggleSaved} />
+          <StoryCard
+            key={card.id}
+            card={card}
+            selected={card.id === selectedId}
+            onOpen={onOpen}
+            onToggleSaved={toggleSaved}
+          />
         ))}
       </div>
 

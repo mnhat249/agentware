@@ -106,6 +106,18 @@ export function RunMonitor({ onBack }: { onBack: () => void }) {
         </Tag>
       </div>
 
+      {progress?.finished && !running && (
+        <Notification>
+          <TextSmall elementType="p">
+            Run finished{progress.status ? ` (${progress.status})` : ""}: {progress.new_stories} new
+            {progress.new_stories === 1 ? " story" : " stories"}.
+          </TextSmall>
+          <Button size="small" variant="neutral" onPress={onBack}>
+            Open feed
+          </Button>
+        </Notification>
+      )}
+
       {status?.kill_switch ? (
         <Button variant="primary" isDisabled={busy} onPress={() => void killSwitch(false)}>
           <IconPlay />

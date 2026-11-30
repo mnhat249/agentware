@@ -208,4 +208,7 @@ export interface Api {
   get_term(id: number): Promise<TermDetail | null>;
   review_queue(): Promise<Term[]>;
   review_term(id: number, decision: "approve" | "reject"): Promise<Result>;
+  start_agent(): Promise<Result & { started?: boolean }>;
+  onboarding(): Promise<{ done: boolean; keys: Record<string, boolean> }>;
+  finish_onboarding(startRun: boolean): Promise<Result & { run: string | null; started?: boolean }>;
 }

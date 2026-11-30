@@ -12,6 +12,8 @@ connection through the app services, so no connection is shared between threads.
 from __future__ import annotations
 
 import sqlite3
+import subprocess
+import sys
 import threading
 import webbrowser
 from collections.abc import Callable
@@ -29,6 +31,26 @@ from agentware.store import connect
 from agentware.topics import TopicError, add_topic, list_topics, remove_topic
 
 JsonDict = dict[str, Any]
+AGENT_OFF = ("not_running", "stale")
+
+
+def _spawn_serve() -> subprocess.Popen[bytes]:
+    """``python -m agentware serve`` as a background process with no console window.
+    It inherits the working directory, so it reads the same ``.env`` as the window."""
+    flags = 0
+    if sys.platform == "win32":
+        flags = (
+            subprocess.CREATE_NEW_PROCESS_GROUP
+            | subprocess.DETACHED_PROCESS
+            | subprocess.CREATE_NO_WINDOW
+        )
+    return subprocess.Popen(
+        [sys.executable, "-m", "agentware", "serve"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=flags,
+    )
 
 
 def _field(value: Any) -> Field | None:
@@ -59,12 +81,15 @@ class Bridge:
         open_url: Callable[[str], Any] = webbrowser.open,
         status: Callable[[], monitor.RunStatusView] = monitor.run_status,
         conn_factory: Callable[[], sqlite3.Connection] = connect,
+        spawn_agent: Callable[[], Any] | None = None,
     ) -> None:
         self._connect = conn_factory
         self._service = service or AppService()
         self._glossary_api = glossary
         self._open_url = open_url
         self._status = status
+        self._spawn_agent = spawn_agent or _spawn_serve
+        self._spawned: Any = None
         self._progress: dict[str, RunProgress] = {}
         self._lock = threading.Lock()
 
@@ -76,11 +101,45 @@ class Bridge:
     # --- state ---------------------------------------------------------------------
 
     def app_state(self) -> JsonDict:
+        """The service's state plus ``agent_off`` when no ``serve`` process is alive: then
+        Run now cannot work, so the window offers Start agent instead."""
         out: JsonDict = jsonable(self._service.app_state())
         status = self._status()
         out["next_run_at"] = jsonable(status.next_run_at)
         out["run_state"] = status.state
+        if status.state in AGENT_OFF and "killed" not in out["states"]:
+            out["states"] = ["agent_off", *out["states"]]
+            out["primary"] = "agent_off"
+            out["message"] = "The agent is not running, so no new stories arrive."
+            out["action"] = "start_agent"
         return out
+
+    def start_agent(self) -> JsonDict:
+        """Start ``agentware serve`` in the background if no agent is alive. Starting twice
+        from the same window is refused while the first process is still running."""
+        with self._lock:
+            if self._status().state not in AGENT_OFF:
+                return {"ok": True, "started": False}
+            if self._spawned is not None and self._spawned.poll() is None:
+                return {"ok": True, "started": False}
+            try:
+                self._spawned = self._spawn_agent()
+            except OSError as exc:
+                return {"ok": False, "error": f"Could not start the agent ({type(exc).__name__})."}
+            return {"ok": True, "started": True}
+
+    # --- onboarding (UC-001) -------------------------------------------------------
+
+    def onboarding(self) -> JsonDict:
+        return {"done": self._service.onboarded(), "keys": self._service.key_status()}
+
+    def finish_onboarding(self, start_run: bool = True) -> JsonDict:
+        """Mark onboarding done; optionally start the agent and request the first run."""
+        self._service.set_onboarded()
+        if not start_run:
+            return {"ok": True, "run": None}
+        started = self.start_agent()
+        return {"ok": started["ok"], "run": self._service.run_now(), **started}
 
     def usage_today(self) -> list[JsonDict]:
         return list(jsonable(self._service.usage_today()))
