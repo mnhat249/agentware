@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+ <channel>
+  <atom:link href="https://huggingface.co/blog/feed.xml" rel="self" type="application/rss+xml"/>
+  <title>Hugging Face - Blog</title>
+  <link>https://huggingface.co/blog</link>
+  <description>The Hugging Face blog</description>
+  <language>en-US</language>
+  <item>
+   <title>Taking Trainium3 to the Track: Generating Videos with LTX-2.5</title>
+   <pubDate>Fri, 27 Nov 2026 00:00:00 GMT</pubDate>
+   <link>https://huggingface.co/blog/video-trainium3</link>
+   <guid isPermaLink="true">https://huggingface.co/blog/video-trainium3</guid>
+  </item>
+  <item>
+   <title>Introducing the llama.cpp benchmark dashboard for AMD Ryzen and Radeon</title>
+   <pubDate>Thu, 26 Nov 2026 11:37:17 GMT</pubDate>
+   <link>https://huggingface.co/blog/ggml-org/llamacpp-amd-bench</link>
+   <guid isPermaLink="false">https://huggingface.co/blog/ggml-org/llamacpp-amd-bench</guid>
+  </item>
+  <item>
+   <title>Building on Nemotron 3.5 Parse: Open Data, Fine-Tuning, and Faster Inference</title>
+   <pubDate>Thu, 26 Nov 2026 05:05:36 GMT</pubDate>
+   <link>https://huggingface.co/blog/nvidia/building-on-nemotron-35-parse-open-data-fine-tunin</link>
+   <guid isPermaLink="false">https://huggingface.co/blog/nvidia/building-on-nemotron-35-parse-open-data-fine-tunin</guid>
+  </item>
+</channel></rss>

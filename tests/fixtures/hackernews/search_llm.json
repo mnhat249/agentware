@@ -1,0 +1,407 @@
+{
+ "exhaustive": {
+  "nbHits": false,
+  "typo": false
+ },
+ "exhaustiveNbHits": false,
+ "exhaustiveTypo": false,
+ "hits": [
+  {
+   "_highlightResult": {
+    "author": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "valliveeti"
+    },
+    "story_text": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "I feel like inference is in its dial-up era. Everyone charges pay per use, while internet moved out of this. I believe LLMs will also move away from this to an 'intelligence from a tap'-solution.<p>But for that to happen you can't be reselling Claude tokens as you'll just be crushed by heavy users. Thus you have to own the full-stack which in itself places some <em>lim</em>itations. Pretty sure there has been countless threads about open models so let's not get too deep into that, but they're here and they are replacing some work from frontier models.<p>I'm still in 0 to 1 which leads to some trade-offs:<p>1. The aim is not to replace frontier subscriptions\nWhile there is an ambitious 'stars align' way to match the api math on cheaper plans, the packaging is just way too good to beat them in any serious capacity, thus I'm giving the one thing they don't: API access.<p>2. The model runs on Azure now, similarly susceptible to the heavy user problems. Due to the aforementioned heavy user issue I'm not pretending this is the final state but rather an acceptable compromise.<p>3. One model for now Deepseek V4.1 Flash 1017, in my view from 0 to 1 it's incredibly important I don't stray to many directions and break up the usage to a handful of models making the first in-house inference cashflow negative.<p>Let me know what you think, is the trade-off worth it: Sign up for a free day and try it: <a href=\"https://wideband.dev/app?promo=HACKERNEWS\" rel=\"nofollow\">https://wideband.dev/app?promo=HACKERNEWS</a>, no card required.<p>And as is table stakes nowadays: No training on prompts or completions, and no keeping them after the response is sent. The model is also not quantized and never will be."
+    },
+    "title": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "Show HN: Flat fee inference <em>lim</em>ited by speed, not tokens"
+    },
+    "url": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "https://wideband.dev/app?promo=HACKERNEWS"
+    }
+   },
+   "_tags": [
+    "story",
+    "author_valliveeti",
+    "story_50690687",
+    "show_hn"
+   ],
+   "author": "valliveeti",
+   "children": [
+    50695336,
+    50693813,
+    50691518,
+    50692785,
+    50691876,
+    50695223,
+    50691759,
+    50691503,
+    50691394,
+    50691624,
+    50692071,
+    50691402
+   ],
+   "created_at": "2026-11-29T18:35:17Z",
+   "created_at_i": 1795977317,
+   "num_comments": 27,
+   "objectID": "50690687",
+   "points": 25,
+   "story_id": 50690687,
+   "story_text": "I feel like inference is in its dial-up era. Everyone charges pay per use, while internet moved out of this. I believe LLMs will also move away from this to an &#x27;intelligence from a tap&#x27;-solution.<p>But for that to happen you can&#x27;t be reselling Claude tokens as you&#x27;ll just be crushed by heavy users. Thus you have to own the full-stack which in itself places some limitations. Pretty sure there has been countless threads about open models so let&#x27;s not get too deep into that, but they&#x27;re here and they are replacing some work from frontier models.<p>I&#x27;m still in 0 to 1 which leads to some trade-offs:<p>1. The aim is not to replace frontier subscriptions\nWhile there is an ambitious &#x27;stars align&#x27; way to match the api math on cheaper plans, the packaging is just way too good to beat them in any serious capacity, thus I&#x27;m giving the one thing they don&#x27;t: API access.<p>2. The model runs on Azure now, similarly susceptible to the heavy user problems. Due to the aforementioned heavy user issue I&#x27;m not pretending this is the final state but rather an acceptable compromise.<p>3. One model for now Deepseek V4.1 Flash 1017, in my view from 0 to 1 it&#x27;s incredibly important I don&#x27;t stray to many directions and break up the usage to a handful of models making the first in-house inference cashflow negative.<p>Let me know what you think, is the trade-off worth it: Sign up for a free day and try it: <a href=\"https:&#x2F;&#x2F;wideband.dev&#x2F;app?promo=HACKERNEWS\" rel=\"nofollow\">https:&#x2F;&#x2F;wideband.dev&#x2F;app?promo=HACKERNEWS</a>, no card required.<p>And as is table stakes nowadays: No training on prompts or completions, and no keeping them after the response is sent. The model is also not quantized and never will be.",
+   "title": "Show HN: Flat fee inference limited by speed, not tokens",
+   "updated_at": "2026-11-30T03:33:55Z",
+   "url": "https://wideband.dev/app?promo=HACKERNEWS"
+  },
+  {
+   "_highlightResult": {
+    "author": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "hvp1621"
+    },
+    "title": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "TrojanMaxxing: One-shotting <em>VLM</em> backdoors with weight-space programming"
+    },
+    "url": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "https://arxiv.org/abs/2611.27425"
+    }
+   },
+   "_tags": [
+    "story",
+    "author_hvp1621",
+    "story_50689903",
+    "front_page"
+   ],
+   "author": "hvp1621",
+   "children": [
+    50690536,
+    50690631,
+    50690200,
+    50690220,
+    50692458,
+    50691621,
+    50690136,
+    50690714,
+    50690429,
+    50690470,
+    50690187,
+    50692255,
+    50690287,
+    50690247,
+    50690996,
+    50691504,
+    50690524,
+    50690281,
+    50690411
+   ],
+   "created_at": "2026-11-29T17:12:02Z",
+   "created_at_i": 1795972322,
+   "num_comments": 69,
+   "objectID": "50689903",
+   "points": 202,
+   "story_id": 50689903,
+   "title": "TrojanMaxxing: One-shotting VLM backdoors with weight-space programming",
+   "updated_at": "2026-11-30T03:31:09Z",
+   "url": "https://arxiv.org/abs/2611.27425"
+  },
+  {
+   "_highlightResult": {
+    "author": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "webbrain-one"
+    },
+    "title": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "Show HN: WebBrain – Open-source browser agent for local <em>LLM</em>s (Ollama, llama.cpp)"
+    },
+    "url": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "https://github.com/webbrain-one/webbrain"
+    }
+   },
+   "_tags": [
+    "story",
+    "author_webbrain-one",
+    "story_50684551",
+    "show_hn"
+   ],
+   "author": "webbrain-one",
+   "children": [
+    50684860,
+    50684714,
+    50684784,
+    50684581,
+    50684615,
+    50684841,
+    50684755,
+    50688022,
+    50685341,
+    50686654,
+    50685127,
+    50690314,
+    50684915,
+    50684554,
+    50685167,
+    50691731
+   ],
+   "created_at": "2026-11-29T02:52:45Z",
+   "created_at_i": 1795920765,
+   "num_comments": 13,
+   "objectID": "50684551",
+   "points": 28,
+   "story_id": 50684551,
+   "title": "Show HN: WebBrain – Open-source browser agent for local LLMs (Ollama, llama.cpp)",
+   "updated_at": "2026-11-30T01:25:10Z",
+   "url": "https://github.com/webbrain-one/webbrain"
+  },
+  {
+   "_highlightResult": {
+    "author": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "firloop"
+    },
+    "title": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "\"This message has been on the screen for <em>alm</em>ost two hours now.\""
+    },
+    "url": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "https://unsung.aresluna.org/this-message-has-been-on-the-screen-for-<em>alm</em>ost-two-hours-now/"
+    }
+   },
+   "_tags": [
+    "story",
+    "author_firloop",
+    "story_50680841",
+    "front_page"
+   ],
+   "author": "firloop",
+   "children": [
+    50693111,
+    50682054,
+    50682513,
+    50682960,
+    50691470,
+    50693160,
+    50682557,
+    50692874,
+    50693222,
+    50684715,
+    50690957,
+    50685971,
+    50682049,
+    50682465,
+    50694503,
+    50694692,
+    50682931,
+    50682444,
+    50682744,
+    50693987,
+    50682089,
+    50682240,
+    50693275,
+    50682419,
+    50682870,
+    50681508,
+    50692098,
+    50691976,
+    50682391,
+    50682820,
+    50684442,
+    50682388
+   ],
+   "created_at": "2026-11-28T18:57:47Z",
+   "created_at_i": 1795892267,
+   "num_comments": 148,
+   "objectID": "50680841",
+   "points": 239,
+   "story_id": 50680841,
+   "title": "\"This message has been on the screen for almost two hours now.\"",
+   "updated_at": "2026-11-30T03:39:41Z",
+   "url": "https://unsung.aresluna.org/this-message-has-been-on-the-screen-for-almost-two-hours-now/"
+  },
+  {
+   "_highlightResult": {
+    "author": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "homarp"
+    },
+    "title": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "GGUF <em>LLM</em> Models with Hidden Malware on Hugging Face Reached 2400 Victims"
+    },
+    "url": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "https://malspark.com/blog/malicious-gguf-models-hugging-face/"
+    }
+   },
+   "_tags": [
+    "story",
+    "author_homarp",
+    "story_50676752"
+   ],
+   "author": "homarp",
+   "children": [
+    50679959,
+    50677001,
+    50678813,
+    50679818,
+    50682120,
+    50683220,
+    50679118,
+    50677185,
+    50681781,
+    50688137,
+    50679947,
+    50680457,
+    50684605,
+    50677466,
+    50680452,
+    50682895,
+    50683234,
+    50682046,
+    50679254,
+    50679855,
+    50684852,
+    50677247,
+    50685271,
+    50680954,
+    50683528,
+    50687225,
+    50678520,
+    50679627,
+    50682568,
+    50679018,
+    50678056,
+    50679883,
+    50677079,
+    50685171,
+    50679864,
+    50677109
+   ],
+   "created_at": "2026-11-28T11:57:04Z",
+   "created_at_i": 1795867024,
+   "num_comments": 98,
+   "objectID": "50676752",
+   "points": 319,
+   "story_id": 50676752,
+   "title": "GGUF LLM Models with Hidden Malware on Hugging Face Reached 2400 Victims",
+   "updated_at": "2026-11-30T03:38:10Z",
+   "url": "https://malspark.com/blog/malicious-gguf-models-hugging-face/"
+  },
+  {
+   "_highlightResult": {
+    "author": {
+     "matchLevel": "none",
+     "matchedWords": [],
+     "value": "runtimenotes"
+    },
+    "title": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "Show HN: Getting 101 tok/s from Inkling 2 Mini in <em>vLLM</em> on one GB10"
+    },
+    "url": {
+     "fullyHighlighted": false,
+     "matchLevel": "full",
+     "matchedWords": [
+      "llm"
+     ],
+     "value": "https://runtimenotes.com/blog/getting-101-tok-s-from-inkling-2-mini-in-<em>vllm</em>-on-one-gb10/"
+    }
+   },
+   "_tags": [
+    "story",
+    "author_runtimenotes",
+    "story_50670443",
+    "show_hn"
+   ],
+   "author": "runtimenotes",
+   "children": [
+    50672784,
+    50675680,
+    50672495,
+    50671963,
+    50672117,
+    50672943,
+    50672527,
+    50682433,
+    50684939,
+    50672910
+   ],
+   "created_at": "2026-11-27T18:59:55Z",
+   "created_at_i": 1795805995,
+   "num_comments": 15,
+   "objectID": "50670443",
+   "points": 64,
+   "story_id": 50670443,
+   "title": "Show HN: Getting 101 tok/s from Inkling 2 Mini in vLLM on one GB10",
+   "updated_at": "2026-11-30T03:28:39Z",
+   "url": "https://runtimenotes.com/blog/getting-101-tok-s-from-inkling-2-mini-in-vllm-on-one-gb10/"
+  }
+ ],
+ "hitsPerPage": 6,
+ "nbHits": 21,
+ "nbPages": 4,
+ "page": 0,
+ "params": "query=LLM&tags=story&restrictSearchableAttributes=title&numericFilters=points%3E20%2Ccreated_at_i%3E1795405187&hitsPerPage=6&advancedSyntax=true&analyticsTags=backend",
+ "processingTimeMS": 2,
+ "processingTimingsMS": {
+  "_request": {
+   "roundTrip": 21
+  },
+  "fetch": {
+   "query": 1,
+   "total": 2
+  },
+  "total": 2
+ },
+ "query": "LLM",
+ "serverTimeMS": 3
+}

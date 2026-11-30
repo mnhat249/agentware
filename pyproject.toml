@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentware"
 version = "0.1.0"
-description = "Windows background agent that collects AI news, merges duplicates, drops junk and writes short English summaries."
+description = "Windows research assistant for AI briefings, paper research, review, notes, and conference deadlines."
 readme = "README.md"
 license = "MIT"
-license-files = ["README.md", "ui/web/src/sds/LICENSE"]
+license-files = ["LICENSE", "src/ui/web/src/sds/LICENSE", "src/ui/web/INTER-OFL.txt"]
 requires-python = ">=3.12"
 # Every later session's runtime dependency is declared here (S01 T01) so no later task
 # has to edit this shared file. UI dependencies are added in S07 after the toolkit decision.
@@ -30,7 +30,7 @@ embed = ["fastembed>=0.4"]          # S03 dedup layer 4 (~67 MB model download)
 windows = ["windows-toasts>=1.3"]   # S05/S08 toasts
 ui = ["pywebview>=5"]               # S07 window (Edge WebView2 on Windows)
 build = ["pyinstaller>=6.10"]
-dev = ["ruff>=0.6", "mypy>=1.11"]
+dev = ["pytest>=8", "respx>=0.21", "ruff>=0.6", "mypy>=1.11"]
 
 [project.scripts]
 agentware = "agentware.cli:main"
@@ -40,6 +40,7 @@ Repository = "https://github.com/mnhat249/agentware"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["agentware", "agentware.*"]
 
 [tool.setuptools.package-data]
 "*" = ["*.sql", "*.toml", "*.txt"]
@@ -48,11 +49,14 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src"]
+src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -67,3 +71,6 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["sklearn", "sklearn.*", "icalendar", "icalendar.*", "webview", "webview.*"]
 ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

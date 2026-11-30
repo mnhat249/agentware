@@ -22,7 +22,7 @@ from agentware.ui.reader import ReaderBridge
 COMPACT = (400, 680)
 LARGE = (1200, 800)
 MIN_SIZE = (360, 520)
-BUILD_HINT = "The window is not built yet: run `npm ci && npm run build` in ui/web."
+BUILD_HINT = "The window is not built yet: run `npm ci && npm run build` in src/ui/web."
 
 
 def static_dir() -> Path:

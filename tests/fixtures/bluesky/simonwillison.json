@@ -1,0 +1,406 @@
+{
+ "feed": [
+  {
+   "post": {
+    "uri": "at://did:plc:kft6lu4trxowqmter2b6vg6z/app.bsky.feed.post/3n3iiglmupc2n",
+    "cid": "bafyreidrktykzlhlixjrxh35hlvdv5vizpvwnyvy6zj24uxvugsqoccfvy",
+    "author": {
+     "did": "did:plc:kft6lu4trxowqmter2b6vg6z",
+     "handle": "simonwillison.net",
+     "displayName": "Simon Willison",
+     "labels": [],
+     "createdAt": "2023-04-25T16:08:31.603Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-11-30T00:36:17.978Z",
+     "embed": {
+      "$type": "app.bsky.embed.external",
+      "external": {
+       "description": "I made my second appearance on Lenny Rachitsky's podcast this morning (recorded on the 16th of November), a follow-up to our conversation back in April. We talked about what has …",
+       "thumb": {
+        "$type": "blob",
+        "ref": {
+         "$link": "bafkreib2accgjr2lanvxflsdpvujpfdcwgavrmzhf3nqoekhiaep465xv4"
+        },
+        "mimeType": "image/jpeg",
+        "size": 760992
+       },
+       "title": "Lenny’s Podcast: Coding is solved—now what do we do?—Simon Willison",
+       "uri": "https://simonwillison.net/2026/Nov/29/lennys-podcast/"
+      }
+     },
+     "facets": [
+      {
+       "features": [
+        {
+         "$type": "app.bsky.richtext.facet#link",
+         "uri": "https://simonwillison.net/2026/Nov/29/lennys-podcast/"
+        }
+       ],
+       "index": {
+        "byteEnd": 163,
+        "byteStart": 130
+       }
+      }
+     ],
+     "langs": [
+      "en"
+     ],
+     "text": "I was on Lenny's podcast! Here's the video + links to different sections, it's also available wherever else you get your podcasts simonwillison.net/2026/Nov/29/..."
+    },
+    "embed": {
+     "external": {
+      "uri": "https://simonwillison.net/2026/Nov/29/lennys-podcast/",
+      "title": "Lenny’s Podcast: Coding is solved—now what do we do?—Simon Willison",
+      "description": "I made my second appearance on Lenny Rachitsky's podcast this morning (recorded on the 16th of November), a follow-up to our conversation back in April. We talked about what has …",
+      "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:kft6lu4trxowqmter2b6vg6z/bafkreib2accgjr2lanvxflsdpvujpfdcwgavrmzhf3nqoekhiaep465xv4"
+     },
+     "$type": "app.bsky.embed.external#view"
+    },
+    "bookmarkCount": 12,
+    "replyCount": 1,
+    "repostCount": 3,
+    "likeCount": 33,
+    "quoteCount": 1,
+    "indexedAt": "2026-11-30T00:36:19.841Z",
+    "labels": []
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:kft6lu4trxowqmter2b6vg6z/app.bsky.feed.post/3n3fb6fqfrk2y",
+    "cid": "bafyreic34aulncmzhy4vhxgwgaunovk75qzo3huqy6apq5n5cjtpimlebi",
+    "author": {
+     "did": "did:plc:kft6lu4trxowqmter2b6vg6z",
+     "handle": "simonwillison.net",
+     "displayName": "Simon Willison",
+     "labels": [],
+     "createdAt": "2023-04-25T16:08:31.603Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-11-28T17:48:27.958Z",
+     "embed": {
+      "$type": "app.bsky.embed.external",
+      "external": {
+       "description": "An interesting trend in frontier LLMs released in the second half of 2026 is that they tend to be much better at visual reasoning and creative “design” than their predecessors. …",
+       "thumb": {
+        "$type": "blob",
+        "ref": {
+         "$link": "bafkreifii4jizhnb5uxxw2q56zg5elwmqomm6fsiteazhrt2ws2y4yxfra"
+        },
+        "mimeType": "image/jpeg",
+        "size": 367102
+       },
+       "title": "Code-driven AI illustrations are more useful than images from dedicated image models",
+       "uri": "https://simonwillison.net/2026/Nov/28/code-driven-ai-illustrations/"
+      }
+     },
+     "facets": [
+      {
+       "features": [
+        {
+         "$type": "app.bsky.richtext.facet#link",
+         "uri": "https://simonwillison.net/2026/Nov/28/code-driven-ai-illustrations/"
+        }
+       ],
+       "index": {
+        "byteEnd": 119,
+        "byteStart": 86
+       }
+      }
+     ],
+     "langs": [
+      "en"
+     ],
+     "text": "Code-driven AI illustrations are more useful than images from dedicated image models: simonwillison.net/2026/Nov/28/...\n\nI thought Anthropic had a product gap: no equivalent to Nano Banana or ChatGPT Images\n\nThey closed it: their text-output models got really good at design through generated code"
+    },
+    "embed": {
+     "external": {
+      "uri": "https://simonwillison.net/2026/Nov/28/code-driven-ai-illustrations/",
+      "title": "Code-driven AI illustrations are more useful than images from dedicated image models",
+      "description": "An interesting trend in frontier LLMs released in the second half of 2026 is that they tend to be much better at visual reasoning and creative “design” than their predecessors. …",
+      "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:kft6lu4trxowqmter2b6vg6z/bafkreifii4jizhnb5uxxw2q56zg5elwmqomm6fsiteazhrt2ws2y4yxfra"
+     },
+     "$type": "app.bsky.embed.external#view"
+    },
+    "bookmarkCount": 26,
+    "replyCount": 16,
+    "repostCount": 16,
+    "likeCount": 145,
+    "quoteCount": 4,
+    "indexedAt": "2026-11-28T17:48:29.848Z",
+    "labels": []
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:kft6lu4trxowqmter2b6vg6z/app.bsky.feed.post/3n33rvdsius2a",
+    "cid": "bafyreicflal7ztoadui2qhaknyl7ons22cnot4lfyejn2rt4yxjht72cva",
+    "author": {
+     "did": "did:plc:kft6lu4trxowqmter2b6vg6z",
+     "handle": "simonwillison.net",
+     "displayName": "Simon Willison",
+     "labels": [],
+     "createdAt": "2023-04-25T16:08:31.603Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-11-24T23:21:00.167Z",
+     "embed": {
+      "$type": "app.bsky.embed.external",
+      "external": {
+       "description": "I gave a keynote at the AI Engineer Code Summit a couple of weeks ago, constructed around the idea that there have been three significant inflection points in the abilities …",
+       "thumb": {
+        "$type": "blob",
+        "ref": {
+         "$link": "bafkreietohvj4gh32oma5x6kyjdhiki5hsvlrf6okysuxwq7hnf5ujd464"
+        },
+        "mimeType": "image/jpeg",
+        "size": 644346
+       },
+       "title": "Three LLM inflection points in twelve months",
+       "uri": "https://simonwillison.net/2026/Nov/24/llm-inflection-points/"
+      }
+     },
+     "facets": [
+      {
+       "features": [
+        {
+         "$type": "app.bsky.richtext.facet#link",
+         "uri": "https://simonwillison.net/2026/Nov/24/llm-inflection-points/"
+        }
+       ],
+       "index": {
+        "byteEnd": 218,
+        "byteStart": 185
+       }
+      }
+     ],
+     "langs": [
+      "en"
+     ],
+     "text": "To accompany the video from my recent talk at @aiDotEngineer, here's an expanded version of my argument that we've seen three key inflection points with LLM over the past twelve months simonwillison.net/2026/Nov/24/..."
+    },
+    "embed": {
+     "external": {
+      "uri": "https://simonwillison.net/2026/Nov/24/llm-inflection-points/",
+      "title": "Three LLM inflection points in twelve months",
+      "description": "I gave a keynote at the AI Engineer Code Summit a couple of weeks ago, constructed around the idea that there have been three significant inflection points in the abilities …",
+      "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:kft6lu4trxowqmter2b6vg6z/bafkreietohvj4gh32oma5x6kyjdhiki5hsvlrf6okysuxwq7hnf5ujd464"
+     },
+     "$type": "app.bsky.embed.external#view"
+    },
+    "bookmarkCount": 36,
+    "replyCount": 13,
+    "repostCount": 10,
+    "likeCount": 85,
+    "quoteCount": 1,
+    "indexedAt": "2026-11-24T23:21:02.047Z",
+    "labels": []
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:kft6lu4trxowqmter2b6vg6z/app.bsky.feed.post/3n2zbiqydh22d",
+    "cid": "bafyreidgvwpcz3uvuloq4z2iyt6xicv75j7mu5x7gzmjxfgozs6avel3ru",
+    "author": {
+     "did": "did:plc:kft6lu4trxowqmter2b6vg6z",
+     "handle": "simonwillison.net",
+     "displayName": "Simon Willison",
+     "labels": [],
+     "createdAt": "2023-04-25T16:08:31.603Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-11-23T23:22:18.436Z",
+     "embed": {
+      "$type": "app.bsky.embed.external",
+      "external": {
+       "description": "A charting plugin for Datasette",
+       "thumb": {
+        "$type": "blob",
+        "ref": {
+         "$link": "bafkreibhv3vhl54sjyehtk72mpidjx3fwiba6b6kfh67gei6yyxy43n4da"
+        },
+        "mimeType": "image/jpeg",
+        "size": 587306
+       },
+       "title": "Release: datasette-charts 0.1a0",
+       "uri": "https://simonwillison.net/2026/Nov/23/datasette-charts/"
+      }
+     },
+     "facets": [
+      {
+       "features": [
+        {
+         "$type": "app.bsky.richtext.facet#link",
+         "uri": "https://simonwillison.net/2026/Nov/23/datasette-charts/"
+        }
+       ],
+       "index": {
+        "byteEnd": 235,
+        "byteStart": 202
+       }
+      }
+     ],
+     "langs": [
+      "en"
+     ],
+     "text": "I built (with a lot of help from Fable 5.2) a new datasette-charts plugin, which is my best attempt yet at having Datasette automatically pick credible visualizations for any data you might throw at it simonwillison.net/2026/Nov/23/..."
+    },
+    "embed": {
+     "external": {
+      "uri": "https://simonwillison.net/2026/Nov/23/datasette-charts/",
+      "title": "Release: datasette-charts 0.1a0",
+      "description": "A charting plugin for Datasette",
+      "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:kft6lu4trxowqmter2b6vg6z/bafkreibhv3vhl54sjyehtk72mpidjx3fwiba6b6kfh67gei6yyxy43n4da"
+     },
+     "$type": "app.bsky.embed.external#view"
+    },
+    "bookmarkCount": 34,
+    "replyCount": 12,
+    "repostCount": 12,
+    "likeCount": 130,
+    "quoteCount": 1,
+    "indexedAt": "2026-11-23T23:22:20.045Z",
+    "labels": []
+   },
+   "opThreadPostIndex": 1,
+   "opThreadPostCount": 5
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:kft6lu4trxowqmter2b6vg6z/app.bsky.feed.post/3n2z5f6wby22o",
+    "cid": "bafyreigpc54dkb6a67iu5e2quafagi5ytzh2kgszcmsp2j6hd4lo6quqie",
+    "author": {
+     "did": "did:plc:kft6lu4trxowqmter2b6vg6z",
+     "handle": "simonwillison.net",
+     "displayName": "Simon Willison",
+     "labels": [],
+     "createdAt": "2023-04-25T16:08:31.603Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-11-23T22:08:43.862Z",
+     "embed": {
+      "$type": "app.bsky.embed.external",
+      "external": {
+       "description": "Ladybird is an astonishingly ambitious project: a new browser, in 2026, with its own implementation of most of the key components—HTML parsing, CSS engine, layout, JavaScript, even WebAssembly. It sti...",
+       "thumb": {
+        "$type": "blob",
+        "ref": {
+         "$link": "bafkreihvh5siyw5tome54dplb327csbe2giarsm7yqv6yb74unaszymutu"
+        },
+        "mimeType": "image/jpeg",
+        "size": 890313
+       },
+       "title": "Ladybird’s first alpha release",
+       "uri": "https://simonwillison.net/2026/Nov/23/ladybird/"
+      }
+     },
+     "facets": [
+      {
+       "features": [
+        {
+         "$type": "app.bsky.richtext.facet#link",
+         "uri": "https://simonwillison.net/2026/Nov/23/ladybird/"
+        }
+       ],
+       "index": {
+        "byteEnd": 229,
+        "byteStart": 196
+       }
+      }
+     ],
+     "langs": [
+      "en"
+     ],
+     "text": "I've been trying out the first Ladybird browser alpha release - a from-scratch implementation of most of what it means to be a browser (CSS, HTML, JS, even WebAssembly) - and it's very impressive simonwillison.net/2026/Nov/23/..."
+    },
+    "embed": {
+     "external": {
+      "uri": "https://simonwillison.net/2026/Nov/23/ladybird/",
+      "title": "Ladybird’s first alpha release",
+      "description": "Ladybird is an astonishingly ambitious project: a new browser, in 2026, with its own implementation of most of the key components—HTML parsing, CSS engine, layout, JavaScript, even WebAssembly. It sti...",
+      "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:kft6lu4trxowqmter2b6vg6z/bafkreihvh5siyw5tome54dplb327csbe2giarsm7yqv6yb74unaszymutu"
+     },
+     "$type": "app.bsky.embed.external#view"
+    },
+    "bookmarkCount": 11,
+    "replyCount": 4,
+    "repostCount": 11,
+    "likeCount": 87,
+    "quoteCount": 3,
+    "indexedAt": "2026-11-23T22:08:45.941Z",
+    "labels": []
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:kft6lu4trxowqmter2b6vg6z/app.bsky.feed.post/3n2uxw3563224",
+    "cid": "bafyreievia5ezuuwwdvqebu544ahdy4miud53ycgde6zkslse2jpz74xvm",
+    "author": {
+     "did": "did:plc:kft6lu4trxowqmter2b6vg6z",
+     "handle": "simonwillison.net",
+     "displayName": "Simon Willison",
+     "labels": [],
+     "createdAt": "2023-04-25T16:08:31.603Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-11-22T06:20:08.909Z",
+     "embed": {
+      "$type": "app.bsky.embed.images",
+      "images": [
+       {
+        "alt": "An excellent California brown pelican swimming in front of a dock - it must be a young one because it has brown feathers, no white ",
+        "aspectRatio": {
+         "height": 2666,
+         "width": 4000
+        },
+        "image": {
+         "$type": "blob",
+         "ref": {
+          "$link": "bafkreihyuiv25fxxlkgbtlsls473xk4ssdeanei4yhciebnbluurv3xiem"
+         },
+         "mimeType": "image/jpeg",
+         "size": 1966980
+        }
+       }
+      ]
+     },
+     "langs": [
+      "en"
+     ],
+     "text": "Saw an excellent pelican in the harbor today"
+    },
+    "embed": {
+     "images": [
+      {
+       "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:kft6lu4trxowqmter2b6vg6z/bafkreihyuiv25fxxlkgbtlsls473xk4ssdeanei4yhciebnbluurv3xiem",
+       "fullsize": "https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:kft6lu4trxowqmter2b6vg6z/bafkreihyuiv25fxxlkgbtlsls473xk4ssdeanei4yhciebnbluurv3xiem",
+       "alt": "An excellent California brown pelican swimming in front of a dock - it must be a young one because it has brown feathers, no white ",
+       "aspectRatio": {
+        "height": 2666,
+        "width": 4000
+       }
+      }
+     ],
+     "$type": "app.bsky.embed.images#view"
+    },
+    "bookmarkCount": 1,
+    "replyCount": 12,
+    "repostCount": 0,
+    "likeCount": 170,
+    "quoteCount": 0,
+    "indexedAt": "2026-11-22T06:20:13.641Z",
+    "labels": []
+   },
+   "opThreadPostIndex": 1,
+   "opThreadPostCount": 2
+  }
+ ],
+ "cursor": "2026-11-22T06:20:08.909Z"
+}

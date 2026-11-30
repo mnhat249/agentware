@@ -7,13 +7,18 @@ node_modules/
 build/
 dist/
 .venv-build/
-traces/
+/traces/*
+!/traces/README.md
 
 # local only
 solution.txt
 .env.*
+!.env.example
 .claude/
 .verify-*/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+/tests/web/test-results/
+/tests/web/playwright-report/
+/tests/web/screenshots/
