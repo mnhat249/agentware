@@ -135,10 +135,16 @@ class Deduper:
         return self._embedding_match(item, active)
 
     def register(self, story_id: int, item: RawItem, *, first_seen_at: datetime) -> None:
-        """Make a story (new, or just extended) visible to later items in this run."""
+        """Make a story (new, or just extended) visible to later items in this run.
+
+        A story not yet among the candidates (an exact match against an older story) keeps
+        its stored ``first_seen_at``, so it does not join the 72 h title window by accident;
+        ``first_seen_at`` is only used when the story is not stored."""
         cand = self._candidates.get(story_id)
         if cand is None:
-            cand = _Candidate(story_id, first_seen_at, set(), [])
+            story = repo.get_story(self._conn, story_id)
+            first = story.first_seen_at if story is not None else first_seen_at
+            cand = _Candidate(story_id, first, set(), [])
             self._candidates[story_id] = cand
         if item.entity_key:
             cand.entity_keys.add(item.entity_key)

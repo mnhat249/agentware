@@ -18,7 +18,7 @@ import math
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from agentware.config import RankSettings
 from agentware.models import StoryLabel
@@ -26,6 +26,7 @@ from agentware.store import repo
 from agentware.store.repo import RankingRow
 
 WINDOW = timedelta(days=7)
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def score(
@@ -130,6 +131,17 @@ def compute(rows: list[RankingRow], *, now: datetime, weights: RankSettings) -> 
 
 def rank_stories(conn: sqlite3.Connection, *, now: datetime, weights: RankSettings) -> list[Ranked]:
     """Score and label every story seen in the last 7 days, and store score + label."""
-    ranked = compute(repo.ranking_rows(conn, since=now - WINDOW), now=now, weights=weights)
-    repo.update_story_rank(conn, [(r.story_id, r.score, r.label) for r in ranked])
+    since = now - WINDOW
+    ranked = compute(repo.ranking_rows(conn, since=since), now=now, weights=weights)
+    ranked_ids = {r.story_id for r in ranked}
+    # Stories that left the 7-day window keep their score but lose a stale Hot/Notable.
+    stale = [
+        (s.id, s.score, StoryLabel.NONE)
+        for s in repo.stories_seen_since(conn, since=_EPOCH)
+        if s.id is not None
+        and s.id not in ranked_ids
+        and s.last_seen_at < since
+        and s.label is not StoryLabel.NONE
+    ]
+    repo.update_story_rank(conn, [(r.story_id, r.score, r.label) for r in ranked] + stale)
     return ranked

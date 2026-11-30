@@ -11,7 +11,24 @@ from tests.pipeline.conftest import make_item
     [
         ("https://www.Example.com/a/?utm_source=x&b=2&a=1#frag", "https://example.com/a?a=1&b=2"),
         ("http://example.com:80/path/", "https://example.com/path"),
-        ("https://m.example.com/x?fbclid=1&gclid=2&si=3&ref=hn", "https://example.com/x"),
+        ("https://m.example.com/x?fbclid=1&gclid=2&si=3", "https://example.com/x"),
+        # Generic share params are kept off share hosts, stripped on them.
+        ("https://github.com/o/r?ref=dev-branch", "https://github.com/o/r?ref=dev-branch"),
+        ("https://example.com/x?source=sidebar&s=2", "https://example.com/x?s=2&source=sidebar"),
+        ("https://github.com/o/r?ref=main", "https://github.com/o/r?ref=main"),
+        # Feed/share token values are tracking on any host.
+        ("https://example.com/x?source=rss", "https://example.com/x"),
+        ("https://example.com/x?ref=hn&id=3", "https://example.com/x?id=3"),
+        ("https://example.com/x?source=RSS_feed", "https://example.com/x"),
+        ("https://example.com/x?ref=newsletter", "https://example.com/x"),
+        ("https://example.com/x?source=email", "https://example.com/x"),
+        ("https://x.com/u/status/1?s=20&t=abc", "https://x.com/u/status/1?t=abc"),
+        (
+            "https://www.reddit.com/r/ml/comments/1?share=1&ref=share",
+            "https://reddit.com/r/ml/comments/1",
+        ),
+        ("https://blog.substack.com/p/post?source=email", "https://blog.substack.com/p/post"),
+        ("https://youtube.com/watch?v=abc&si=xyz&ref=1", "https://youtube.com/watch?v=abc"),
         ("https://example.com/?utm_medium=social", "https://example.com"),
         ("https://example.com:8443/x", "https://example.com:8443/x"),
         ("example.com/page", "https://example.com/page"),

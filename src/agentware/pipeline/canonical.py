@@ -17,9 +17,27 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from agentware.models import RawItem
 
 TRACKING = re.compile(
-    r"^(utm_.*|ref|ref_src|ref_url|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|si|igshid"
-    r"|_hsenc|_hsmi|mkt_tok|yclid|spm|share|source|s)$",
+    r"^(utm_.*|ref_src|ref_url|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|si|igshid"
+    r"|_hsenc|_hsmi|mkt_tok|yclid|spm)$",
     re.IGNORECASE,
+)
+# Generic names that are share tracking only on social/blog hosts; elsewhere they can be
+# real parameters (``github.com/o/r?ref=branch``, ``?source=...``), so they are kept.
+SHARE_TRACKING = re.compile(r"^(s|source|share|ref)$", re.IGNORECASE)
+# On any host, ``ref`` / ``source`` whose value is a feed or share token is tracking too
+# (``?source=rss``, ``?ref=hn``); other values (``?ref=main``) are kept.
+FEED_PARAM = re.compile(r"^(ref|source)$", re.IGNORECASE)
+FEED_VALUE = re.compile(r"^(rss\w*|feed|hn|twitter|share|newsletter|email)$", re.IGNORECASE)
+SHARE_HOSTS = (
+    "x.com",
+    "twitter.com",
+    "linkedin.com",
+    "facebook.com",
+    "reddit.com",
+    "medium.com",
+    "substack.com",
+    "youtube.com",
+    "youtu.be",
 )
 DEFAULT_PORTS = {"http": 80, "https": 443}
 
@@ -43,6 +61,18 @@ _HF_RESERVED = frozenset(
      "organizations", "settings", "join", "login", "pricing", "tasks", "chat"}
 )  # fmt: skip
 _BASE_MODEL_TAG = re.compile(r"^base_model:(?:quantized:|finetune:|adapter:|merge:)?(.+)$")
+
+
+def _is_tracking(key: str, value: str, *, share_host: bool) -> bool:
+    if TRACKING.match(key):
+        return True
+    if share_host and SHARE_TRACKING.match(key):
+        return True
+    return bool(FEED_PARAM.match(key) and FEED_VALUE.match(value.strip()))
+
+
+def is_share_host(host: str) -> bool:
+    return any(host == h or host.endswith("." + h) for h in SHARE_HOSTS)
 
 
 def canonical_url(url: str) -> str:
@@ -73,8 +103,11 @@ def canonical_url(url: str) -> str:
         path = path.rstrip("/")
     if path == "/":
         path = ""
+    share_host = is_share_host(host)
     query_pairs = [
-        (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not TRACKING.match(k)
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if not _is_tracking(k, v, share_host=share_host)
     ]
     query = urlencode(sorted(query_pairs))
     return urlunsplit((scheme, netloc, path, query, ""))

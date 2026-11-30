@@ -7,6 +7,7 @@ drop the same thing if a source serves it again.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import sqlite3
@@ -70,8 +71,14 @@ def backup(conn: sqlite3.Connection, backups_dir: Path, *, now: datetime, keep: 
         tmp.unlink()
     if conn.in_transaction:
         raise RuntimeError("backup must not run inside a transaction")
-    conn.execute("VACUUM INTO ?", (str(tmp),))
-    os.replace(tmp, target)
+    try:
+        conn.execute("VACUUM INTO ?", (str(tmp),))
+        os.replace(tmp, target)
+    except BaseException:
+        # Never leave a half-written temp file behind.
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
     backups = sorted(backups_dir.glob("agentware-*.db"))
     for old in backups[:-keep] if keep > 0 else []:
         old.unlink()
