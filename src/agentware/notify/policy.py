@@ -9,10 +9,11 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timedelta, tzinfo
-from typing import Any
+from typing import Any, cast
 
 from agentware.agent.contracts import (
     KEY_NOTIFY_SENT_IDS,
@@ -23,7 +24,7 @@ from agentware.agent.contracts import (
 )
 from agentware.config import NotifySettings
 from agentware.models import StoryLabel, TraceEventType
-from agentware.store import repo
+from agentware.store import repo, transaction
 from agentware.timeutil import ensure_aware, from_iso, to_iso
 from agentware.trace.writer import TraceSink
 
@@ -31,8 +32,9 @@ KEY_NOTIFY_LAST_OVERFLOW = "notify.last_overflow_at"
 SENT_IDS_RETENTION = timedelta(days=30)
 SENT_LOG_RETENTION = timedelta(days=2)
 OVERFLOW_COOLDOWN = timedelta(hours=1)
-_MAX_BODY_CHARS = 200
-_URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+_MAX_BODY_CHARS = 120
+_URL_TOKEN = re.compile(r"^(?:https?://|www\.)|[a-z0-9-]+\.[a-z]{2,}(?:[/:?#]|$)", re.IGNORECASE)
+_BAD_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs"})
 
 
 def _load_json_list(conn: sqlite3.Connection, key: str, trace: TraceSink) -> list[Any]:
@@ -104,14 +106,31 @@ def in_quiet_hours(settings: NotifySettings, local_now: datetime) -> bool:
     return current >= start or current < end
 
 
+def _count_today(sent_log: list[datetime], now: datetime, local_now: datetime) -> int:
+    today = local_now.date()
+    tz = local_now.tzinfo
+    return sum(1 for t in sent_log if t <= now and t.astimezone(tz).date() == today)
+
+
+def _default_tz() -> tzinfo:
+    """The user's real zone via ``tzlocal`` when installed (DST-aware); else the current fixed
+    UTC offset of the system zone, which is wrong across a DST change until the next run."""
+    try:
+        import tzlocal  # type: ignore[import-not-found,unused-ignore]
+
+        return cast(tzinfo, tzlocal.get_localzone())
+    except Exception:
+        tz = datetime.now().astimezone().tzinfo
+        assert tz is not None
+        return tz
+
+
 def _remaining_budget(
     settings: NotifySettings, sent_log: list[datetime], now: datetime, local_now: datetime
 ) -> int:
     hour_ago = now - timedelta(hours=1)
     last_hour = sum(1 for t in sent_log if hour_ago < t <= now)
-    today = local_now.date()
-    tz = local_now.tzinfo
-    today_count = sum(1 for t in sent_log if t <= now and t.astimezone(tz).date() == today)
+    today_count = _count_today(sent_log, now, local_now)
     return max(0, min(settings.max_per_hour - last_hour, settings.max_per_day - today_count))
 
 
@@ -123,10 +142,20 @@ def _is_eligible(story: DigestStory, settings: NotifySettings) -> bool:
     return _is_hot(story) or len(story.sources) >= settings.min_sources
 
 
+def _clean_text(text: str) -> str:
+    """Drop control/format/private-use characters and URL-like or bare-domain tokens."""
+    kept = "".join(
+        " " if ch.isspace() else ch
+        for ch in text
+        if unicodedata.category(ch) not in _BAD_CATEGORIES
+    )
+    tokens = [t for t in kept.split() if not _URL_TOKEN.search(t.strip("()[]{}<>\"'.,;:!?"))]
+    return " ".join(tokens)[:_MAX_BODY_CHARS].strip()
+
+
 def _toast_text(story: DigestStory) -> tuple[str, str]:
-    """Title only, from our own title fields; any URL-like text is dropped."""
-    text = _URL.sub("", story.title_en or story.title)
-    text = " ".join(text.split())[:_MAX_BODY_CHARS] or "New AI story"
+    """Title only, from our own title fields; URL-like text is dropped, length capped."""
+    text = _clean_text(story.title_en or story.title) or "New AI story"
     return ("Agentware: HOT" if _is_hot(story) else "Agentware: notable"), text
 
 
@@ -145,14 +174,15 @@ def _deliver(sender: ToastSender, title: str, body: str, trace: TraceSink) -> bo
     return False
 
 
-def _overflow_recently_sent(conn: sqlite3.Connection, now: datetime) -> bool:
+def _last_overflow(conn: sqlite3.Connection) -> tuple[datetime | None, set[int]]:
     raw = repo.get_setting(conn, KEY_NOTIFY_LAST_OVERFLOW)
     if raw is None:
-        return False
+        return None, set()
     try:
-        return now - from_iso(raw) < OVERFLOW_COOLDOWN
-    except ValueError:
-        return False
+        data = json.loads(raw)
+        return from_iso(str(data["at"])), {int(i) for i in data["ids"]}
+    except (ValueError, KeyError, TypeError):
+        return None, set()
 
 
 def _trace_story(trace: TraceSink, story: DigestStory, status: str, reason: str | None) -> None:
@@ -166,39 +196,61 @@ def _trace_story(trace: TraceSink, story: DigestStory, status: str, reason: str 
     trace.emit("notify", TraceEventType.NOTIFY, **fields)
 
 
+def _persist(
+    conn: sqlite3.Connection,
+    sent_ids: dict[int, datetime],
+    sent_log: list[datetime],
+    overflow: tuple[datetime, list[int]] | None = None,
+) -> None:
+    """Write all notify state in one transaction (before the toast is shown: at-most-once)."""
+    with transaction(conn):
+        _save_state(conn, sent_ids, sent_log)
+        if overflow is not None:
+            at, ids = overflow
+            repo.set_setting(
+                conn, KEY_NOTIFY_LAST_OVERFLOW, json.dumps({"at": to_iso(at), "ids": ids})
+            )
+
+
 def _send_overflow(
     conn: sqlite3.Connection,
-    overflow: int,
+    overflow_ids: list[int],
     *,
     settings: NotifySettings,
     now: datetime,
+    local_now: datetime,
     sender: ToastSender,
     trace: TraceSink,
+    sent_ids: dict[int, datetime],
     sent_log: list[datetime],
     reasons: Counter[str],
 ) -> None:
-    """One 'N more hot stories' toast per run (at most one per hour); counts if sent."""
-    can_toast = settings.max_per_hour > 0 and settings.max_per_day > 0
-    if can_toast and not _overflow_recently_sent(conn, now):
-        if _deliver(sender, "Agentware", f"{overflow} more hot stories", trace):
-            reasons["sender_error"] += 1
+    """One neutral 'N more stories' toast per run.
+
+    Hard limits: never beyond ``max_per_day``, at most once per hour, and not again for the
+    same set of waiting stories. It is the one toast allowed to exceed ``max_per_hour``.
+    """
+    last_at, last_ids = _last_overflow(conn)
+    today = _count_today(sent_log, now, local_now)
+    reason: str | None = None
+    if settings.max_per_hour <= 0 or today >= settings.max_per_day:
+        reason = "no_budget"
+    elif last_at is not None and now - last_at < OVERFLOW_COOLDOWN:
+        reason = "overflow_cooldown"
+    elif set(overflow_ids) == last_ids:
+        reason = "overflow_unchanged"
+    if reason is None:
         sent_log.append(now)
-        repo.set_setting(conn, KEY_NOTIFY_LAST_OVERFLOW, to_iso(now))
-        trace.emit(
-            "notify",
-            TraceEventType.NOTIFY,
-            overflow_count=overflow,
-            title="more hot stories",
-            status="sent",
-        )
-        return
+        _persist(conn, sent_ids, sent_log, (now, sorted(overflow_ids)))
+        if _deliver(sender, "Agentware", f"{len(overflow_ids)} more stories", trace):
+            reasons["sender_error"] += 1
     trace.emit(
         "notify",
         TraceEventType.NOTIFY,
-        overflow_count=overflow,
-        title="more hot stories",
-        status="suppressed",
-        reason="overflow_cooldown" if can_toast else "no_budget",
+        overflow_count=len(overflow_ids),
+        title="more stories",
+        status="suppressed" if reason else "sent",
+        **({"reason": reason} if reason else {}),
     )
 
 
@@ -217,10 +269,15 @@ def maybe_send(
     ``local_tz`` defaults to the system time zone; quiet hours and the daily reset use it.
     """
     now = ensure_aware(now)
-    local_now = now.astimezone(local_tz)
+    local_now = now.astimezone(local_tz or _default_tz())
     sent_ids = _load_sent_ids(conn, now, trace)
     sent_log = _load_sent_log(conn, now, trace)
-    eligible = [s for s in stories if s.story_id not in sent_ids and _is_eligible(s, settings)]
+    unique: dict[int, DigestStory] = {}
+    for candidate in stories:
+        unique.setdefault(candidate.story_id, candidate)
+    eligible = [
+        s for s in unique.values() if s.story_id not in sent_ids and _is_eligible(s, settings)
+    ]
     reasons: Counter[str] = Counter()
 
     if eligible and in_quiet_hours(settings, local_now):
@@ -230,32 +287,35 @@ def maybe_send(
         return NotifyResult(suppressed=len(eligible), reasons=dict(reasons))
 
     budget = _remaining_budget(settings, sent_log, now, local_now)
-    sent = overflow = 0
+    sent = 0
+    overflow_ids: list[int] = []
     for story in eligible:
         if budget <= 0:
-            overflow += 1
+            overflow_ids.append(story.story_id)
             _trace_story(trace, story, "suppressed", "over_budget")
             continue
         header, body = _toast_text(story)
-        if _deliver(sender, header, body, trace):
-            reasons["sender_error"] += 1
         budget -= 1
         sent += 1
         sent_ids[story.story_id] = now
         sent_log.append(now)
+        _persist(conn, sent_ids, sent_log)  # before showing the toast: at-most-once
+        if _deliver(sender, header, body, trace):
+            reasons["sender_error"] += 1
         _trace_story(trace, story, "sent", None)
+    overflow = len(overflow_ids)
     if overflow:
         reasons["over_budget"] = overflow
         _send_overflow(
             conn,
-            overflow,
+            overflow_ids,
             settings=settings,
             now=now,
+            local_now=local_now,
             sender=sender,
             trace=trace,
+            sent_ids=sent_ids,
             sent_log=sent_log,
             reasons=reasons,
         )
-    if sent or overflow:
-        _save_state(conn, sent_ids, sent_log)
     return NotifyResult(sent=sent, suppressed=overflow, overflow=overflow, reasons=dict(reasons))

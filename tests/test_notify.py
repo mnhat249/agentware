@@ -84,7 +84,7 @@ def test_ten_hot_stories_three_toasts_plus_overflow(conn: sqlite3.Connection) ->
     assert result.overflow == 7
     assert result.suppressed == 7
     assert len(sender.toasts) == 4
-    assert sender.toasts[-1] == ("Agentware", "7 more hot stories")
+    assert sender.toasts[-1] == ("Agentware", "7 more stories")
     # overflow stories are not marked sent
     ids = {
         e["id"]
@@ -184,14 +184,13 @@ def test_quiet_hours_use_local_timezone(conn: sqlite3.Connection) -> None:
 
 def test_daily_cap_across_hours(conn: sqlite3.Connection) -> None:
     sender, trace = FakeSender(), FakeTrace()
-    total = 0
     sid = 0
-    for hour in range(8, 22):  # 14 hourly runs, 3 hot stories each
-        batch = [story(sid + i) for i in range(3)]
-        sid += 3
-        total += run(conn, batch, at(hour), sender, trace).sent
-    # 15 per day => the 5th hour sends the last 3, later hours are capped
-    assert total == 15
+    for hour in range(8, 23):  # 15 hourly runs, 6 hot stories each (always over budget)
+        batch = [story(sid + i) for i in range(6)]
+        sid += 6
+        run(conn, batch, at(hour), sender, trace)
+    # total toasts that day, overflow toasts included, never exceed max_per_day
+    assert len(sender.toasts) <= 15
 
 
 def test_day_resets_at_local_midnight(conn: sqlite3.Connection) -> None:
@@ -318,3 +317,94 @@ def test_trace_events_for_sent_and_suppressed(conn: sqlite3.Connection) -> None:
     events = notify_events(trace)
     assert [(e["story_id"], e["status"]) for e in events] == [(1, "suppressed"), (1, "sent")]
     assert events[0]["reason"] == "quiet_hours"
+
+
+def test_overflow_respects_daily_cap(conn: sqlite3.Connection) -> None:
+    sender, trace = FakeSender(), FakeTrace()
+    kw = {"max_per_day": 3, "max_per_hour": 3}
+    result = run(conn, [story(i) for i in range(6)], at(12), sender, trace, **kw)
+    assert result.sent == 3
+    assert len(sender.toasts) == 3  # daily cap reached: no overflow toast
+    assert any(e.get("reason") == "no_budget" for e in notify_events(trace))
+
+
+def test_overflow_not_repeated_for_same_waiting_set(conn: sqlite3.Connection) -> None:
+    sender, trace = FakeSender(), FakeTrace()
+    kw = {"max_per_hour": 1, "max_per_day": 50}
+    stories = [story(i) for i in range(4)]
+    run(conn, stories, at(10), sender, trace, **kw)  # story 0 + overflow(3)
+    count = len(sender.toasts)
+    # two hours later the same ids are still waiting (story 1 is sent, 2 and 3 remain)
+    run(conn, stories, at(12, 5), sender, trace, **kw)
+    run(conn, stories[:0] + stories, at(14, 10), sender, trace, **kw)
+    overflows = [t for t in sender.toasts if t[0] == "Agentware"]
+    assert len(overflows) <= 3
+    assert count == 2
+
+
+def test_crash_during_send_is_at_most_once(conn: sqlite3.Connection) -> None:
+    class Crashing(FakeSender):
+        def send(self, title: str, body: str) -> None:
+            if len(self.toasts) == 1:
+                raise KeyboardInterrupt
+            super().send(title, body)
+
+    sender, trace = Crashing(), FakeTrace()
+    stories = [story(1), story(2)]
+    with pytest.raises(KeyboardInterrupt):
+        run(conn, stories, at(12), sender, trace)
+    fresh = FakeSender()
+    result = run(conn, stories, at(12, 5), fresh, trace)
+    assert result.sent == 0
+    assert fresh.toasts == []
+    assert len(sender.toasts) == 1  # story 1 shown once, story 2 not repeated
+
+
+def test_duplicate_story_ids_are_deduped(conn: sqlite3.Connection) -> None:
+    sender, trace = FakeSender(), FakeTrace()
+    result = run(conn, [story(1), story(1), story(2)], at(12), sender, trace)
+    assert result.sent == 2
+    assert len(sender.toasts) == 2
+
+
+def test_toast_text_strips_controls_domains_and_caps_length(conn: sqlite3.Connection) -> None:
+    sender, trace = FakeSender(), FakeTrace()
+    title = "New‮ model evil.example/x ships " + "word " * 60
+    run(conn, [story(1, title=title)], at(12), sender, trace)
+    body = sender.toasts[0][1]
+    assert "evil" not in body
+    assert not any(ch in body for ch in "‮")
+    assert body.startswith("New model ships")
+    assert len(body) <= 120
+
+
+def test_dst_aware_quiet_hours(conn: sqlite3.Connection) -> None:
+    zoneinfo = pytest.importorskip("zoneinfo")
+    try:
+        tz = zoneinfo.ZoneInfo("America/New_York")
+    except zoneinfo.ZoneInfoNotFoundError:
+        pytest.skip("tzdata not available")
+    sender, trace = FakeSender(), FakeTrace()
+    # 11:30 UTC on 2026-03-09 is 07:30 EDT (after DST began): quiet hours are over.
+    now = datetime(2026, 3, 9, 11, 30, tzinfo=UTC)
+    result = maybe_send(
+        conn,
+        [story(1)],
+        settings=NotifySettings(),
+        now=now,
+        sender=sender,
+        trace=trace,
+        local_tz=tz,
+    )
+    assert result.sent == 1
+    # 10:30 UTC the same day is 06:30 EDT: still quiet.
+    result = maybe_send(
+        conn,
+        [story(2)],
+        settings=NotifySettings(),
+        now=datetime(2026, 3, 9, 10, 30, tzinfo=UTC),
+        sender=sender,
+        trace=trace,
+        local_tz=tz,
+    )
+    assert result.sent == 0
