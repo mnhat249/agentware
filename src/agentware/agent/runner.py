@@ -9,7 +9,6 @@ switch stops everything: status ``killed``, no digest, no notify, ``run_end`` st
 from __future__ import annotations
 
 import inspect
-import os
 import secrets
 import sqlite3
 from collections.abc import Callable, Mapping
@@ -42,10 +41,11 @@ from agentware.collectors.registry import (
     load_sources,
 )
 from agentware.config import Settings, load_settings
+from agentware.keys import load_keys
 from agentware.models import RunStatus, Story, SummaryStatus
 from agentware.pipeline import PipelineResult
 from agentware.pipeline.embed import Embedder, load_embedder
-from agentware.pipeline.rank import Ranked
+from agentware.pipeline.rank import Ranked, rank_stories
 from agentware.safety.killswitch import KillSwitch, KillSwitchTriggered
 from agentware.store import SchemaTooNewError, StoreLockedError, connect, repo
 from agentware.timeutil import compact, utcnow
@@ -63,8 +63,9 @@ def new_run_id(started_at: datetime) -> str:
 
 
 def env_secrets() -> dict[str, str]:
-    """Optional tokens from the environment."""
-    return {k: os.environ[k] for k in SECRET_ENV if os.environ.get(k, "").strip()}
+    """Optional collector tokens (GitHub, Hugging Face): environment, then ``.env``."""
+    keys = load_keys(SECRET_ENV)
+    return {k: v for k, v in keys.items() if v.strip()}
 
 
 def default_registry(conn: sqlite3.Connection) -> Registry:
@@ -76,6 +77,7 @@ def default_gateway(
 ) -> HttpGateway:
     http = settings.http
     return HttpGateway(
+        allow_private_hosts=http.allow_private_hosts,
         killswitch=killswitch,
         trace=trace,
         cache=HttpCache(conn),
@@ -243,6 +245,8 @@ class _Run:
             outcome = SummaryOutcome(available=True, pending={sid: reason for sid in story_ids})
         self.counts["summarized"] = len(outcome.done)
         self.counts["pending"] = len(outcome.pending) + len(outcome.failed)
+        if outcome.not_ai:
+            self.counts["not_ai"] = len(outcome.not_ai)
         if self.status_writer is not None and outcome.usage:
             self.status_writer.update(usage=dict(outcome.usage))
         return outcome
@@ -498,8 +502,18 @@ def _cycle(run: _Run, gateway: HttpGateway, *, only: set[str] | None, sources_on
         settings=run.settings,
         data_dir=run.deps.data_dir(),
         dry_run=run.dry_run,
+        ambiguous=frozenset(processed.ambiguous_story_ids),
     )
     run.summary = run.summarize(ctx, list(processed.stories_needing_summary))
+    if run.summary.done or run.summary.not_ai:
+        # Importance from the summaries feeds the ranking; not-AI stories leave it.
+        reranked = run.isolated(
+            "rank",
+            lambda: rank_stories(run.conn, now=run.deps.clock(), weights=run.settings.rank),
+        )
+        if reranked is not None:
+            processed.ranked = reranked
+            run.counts["stories"] = len(reranked)
 
     run.killswitch.check()
     run.isolated("maintenance", lambda: run.maintenance(now))

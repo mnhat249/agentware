@@ -1,8 +1,14 @@
-"""The summarize step's seam: calls S04's ``agentware.summarize.run`` when it is installed.
+"""The summarize step's seam: calls S04's summarizer when it is installed.
 
-Before S04 lands, every story stays pending with "summaries unavailable: summarizer not
-installed" and the digest is written without summaries. The seam adapts S04's result by
-duck typing and never writes ``summaries`` rows (S04 owns the pending queue).
+S04 ships ``agentware.summarize.Summarizer`` (a class: ``Summarizer(conn, http=, trace=,
+killswitch=, settings=, keys=, now=).run(story_ids, ambiguous=)``). The seam builds it from
+the run's :class:`RunContext` and the API keys, and maps its ``SummaryResult`` (new glossary
+terms are plain strings there) to a :class:`SummaryOutcome`. A module-level
+``run(stories, ctx)`` is still accepted (older shape, used by tests).
+
+Without the package, every story stays pending with "summaries unavailable: summarizer not
+installed" and the digest is written without summaries. The seam never writes
+``summaries`` rows itself (S04 owns the pending queue).
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ from types import ModuleType
 from typing import Any
 
 from agentware.agent.contracts import NewTerm, RunContext, Summarizer, SummaryOutcome
+from agentware.keys import load_keys
 from agentware.models import Field, Story
 from agentware.safety.killswitch import KillSwitchTriggered
 from agentware.store import repo
@@ -23,27 +30,33 @@ DEFAULT_PENDING = "summary pending"
 MAX_REASON_CHARS = 200
 
 Importer = Callable[[str], ModuleType]
+KeyLoader = Callable[[], Mapping[str, str]]
 
 
 def summarizer_error(exc: BaseException) -> str:
     return f"summarizer error: {type(exc).__name__}"
 
 
-def make_summarize_step(importer: Importer = importlib.import_module) -> Summarizer:
-    """A :class:`Summarizer` that loads S04's module with ``importer`` (injectable for tests)."""
+def make_summarize_step(
+    importer: Importer = importlib.import_module, keys: KeyLoader = load_keys
+) -> Summarizer:
+    """A :class:`Summarizer` that loads S04's module with ``importer`` and the API keys with
+    ``keys`` (both injectable for tests)."""
 
     def step(ctx: RunContext, story_ids: list[int]) -> SummaryOutcome:
-        return _summarize(ctx, story_ids, importer)
+        return _summarize(ctx, story_ids, importer, keys)
 
     return step
 
 
 def summarize_step(ctx: RunContext, story_ids: list[int]) -> SummaryOutcome:
     """The default summarizer used by the runner."""
-    return _summarize(ctx, story_ids, importlib.import_module)
+    return _summarize(ctx, story_ids, importlib.import_module, load_keys)
 
 
-def _summarize(ctx: RunContext, story_ids: list[int], importer: Importer) -> SummaryOutcome:
+def _summarize(
+    ctx: RunContext, story_ids: list[int], importer: Importer, keys: KeyLoader
+) -> SummaryOutcome:
     trace = ctx.trace
     try:
         module = importer(MODULE)
@@ -60,6 +73,10 @@ def _summarize(ctx: RunContext, story_ids: list[int], importer: Importer) -> Sum
         return _import_failed(ctx, story_ids, exc)
     except ImportError as exc:  # a real bug inside the summarizer package
         return _import_failed(ctx, story_ids, exc)
+
+    s04_class = getattr(module, "Summarizer", None)
+    if isinstance(s04_class, type):
+        return _run_s04(ctx, story_ids, s04_class, keys)
 
     run = getattr(module, "run", None)
     if not callable(run):
@@ -91,6 +108,85 @@ def _summarize(ctx: RunContext, story_ids: list[int], importer: Importer) -> Sum
         new_terms=len(outcome.new_terms),
     )
     return outcome
+
+
+def _run_s04(ctx: RunContext, story_ids: list[int], cls: type, keys: KeyLoader) -> SummaryOutcome:
+    """S04's class API. It also retries its own pending queue, so ids beyond
+    ``story_ids`` may come back done; they are kept (the digest reads the rows)."""
+    try:
+        ctx.killswitch.check()
+        summarizer = cls(
+            ctx.conn,
+            http=ctx.http,
+            trace=ctx.trace,
+            killswitch=ctx.killswitch,
+            settings=ctx.settings,
+            keys=dict(keys()),
+            now=ctx.now,
+        )
+        result = summarizer.run(list(story_ids), ambiguous=ctx.ambiguous)
+        usage_line = _usage_line(summarizer)
+    except KillSwitchTriggered:
+        raise
+    except Exception as exc:  # one failing step never kills the run
+        reason = summarizer_error(exc)
+        ctx.trace.emit("summarize", "error", error=type(exc).__name__, message=str(exc))
+        return SummaryOutcome(available=True, pending={sid: reason for sid in story_ids})
+
+    outcome = adapt_result(result)
+    outcome.usage = _usage(getattr(result, "requests", None)) or outcome.usage
+    outcome.usage_line = usage_line
+    outcome.not_ai = _ids(getattr(result, "not_ai", None))
+    if not outcome.new_terms:
+        outcome.new_terms = resolve_terms(ctx, getattr(result, "new_terms", None))
+    ctx.trace.emit(
+        "summarize",
+        "decision",
+        decision="summarize_result",
+        done=len(outcome.done),
+        pending=len(outcome.pending),
+        failed=len(outcome.failed),
+        not_ai=len(outcome.not_ai),
+        new_terms=len(outcome.new_terms),
+        usage=outcome.usage,
+    )
+    return outcome
+
+
+def _usage_line(summarizer: Any) -> str:
+    line = getattr(summarizer, "usage_line", None)
+    if not callable(line):
+        return ""
+    try:
+        return str(line())[:MAX_REASON_CHARS]
+    except Exception:  # a quota read failing must not fail the step
+        return ""
+
+
+def resolve_terms(ctx: RunContext, names: Any) -> list[NewTerm]:
+    """S04 reports new glossary terms by name: look each one up for the digest."""
+    if not names:
+        return []
+    from agentware.glossary.store import find_existing  # S04 package; optional at import
+
+    out: list[NewTerm] = []
+    for name in _iter(names):
+        if not isinstance(name, str) or not name.strip():
+            continue
+        term = find_existing(ctx.conn, name)
+        if term is None or term.first_story_id is None:
+            continue
+        story = repo.get_story(ctx.conn, term.first_story_id)
+        out.append(
+            NewTerm(
+                term=term.term,
+                definition=term.explanation,
+                fields=tuple(term.fields),
+                story_id=term.first_story_id,
+                story_title=story.title if story is not None else "",
+            )
+        )
+    return out
 
 
 def _import_failed(ctx: RunContext, story_ids: list[int], exc: ImportError) -> SummaryOutcome:

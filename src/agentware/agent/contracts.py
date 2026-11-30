@@ -51,6 +51,8 @@ class RunContext:
     settings: Settings
     data_dir: Path
     dry_run: bool = False
+    # Stories the pipeline could not classify as AI; the summarizer decides (S04).
+    ambiguous: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,10 @@ class SummaryOutcome:
     failed: dict[int, str] = field(default_factory=dict)
     usage: dict[str, int] = field(default_factory=dict)
     new_terms: list[NewTerm] = field(default_factory=list)
+    # Human-readable quota line, e.g. "Gemini 23/500 today · Groq 0" (never a key).
+    usage_line: str = ""
+    # Ambiguous stories the summarizer judged not to be about AI (dropped).
+    not_ai: list[int] = field(default_factory=list)
 
     @classmethod
     def unavailable(cls, story_ids: Iterable[int], reason: str) -> SummaryOutcome:
