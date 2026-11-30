@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING
 
 from agentware.app import monitor
 from agentware.app.serialize import jsonable
-from agentware.store import repo
+from agentware.keys import get_key
+from agentware.scholar.service import S2_KEY_NAME
+from agentware.store import papers, repo
 from agentware.ui.bridge import Bridge, JsonDict
 
 UPDATES_PER_SOURCE = 10
@@ -51,6 +53,13 @@ class PaperBridgeMixin(Bridge):
             for r in monitor.list_runs(limit=12)
         ]
         return {"status": status, "now": now, "updates": updates, "history": history}
+
+    def scholar_status(self) -> JsonDict:
+        """Paper details: how many papers are known and whether a Semantic Scholar key is set
+        (never its value)."""
+        with closing(self._connect()) as conn:
+            count = papers.count_papers(conn)
+        return {"papers": count, "key": bool(get_key(S2_KEY_NAME))}
 
     def _updates(self, progress: JsonDict) -> list[JsonDict]:
         """Per source of the current or last check: posts fetched and the new stories it

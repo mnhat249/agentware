@@ -34,6 +34,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — DEPTH-PLAN Track 1, task 2: `scholar/` layer
+- **Models/agents:** Sonnet (direct)
+- **Done:** `scholar/` package: `RateLimiter` (injected clock/sleep), Semantic Scholar batch client (TLDR, counts, venue, BibTeX, authors; optional `SEMANTIC_SCHOLAR_API_KEY` header), Hugging Face client (code repo, models, datasets; GET only; https-only links), `ScholarService.sync()` (30 papers/run, links fetched once per paper, counts refreshed every 3 days, misses cached 24 h, 429 reported not raised); `store/papers.py` holds all SQL; run step `scholar` after summarize (skipped on dry run, isolated so a failure never fails the run); `scholar_status` bridge + `ScholarSettings` (paper count, key yes/no, never the key); Settings "what leaves this computer" mentions it.
+- **Not done:** arXiv author query (`au:`) — belongs to task 4 (follow authors); OpenAlex fallback and local BM25/embedding similarity (later); the key is not in `agentware keys` (that command needs a per-provider connection test) — set it in `.env` or Credential Manager.
+- **Tests:** `tests/scholar/` (fake clock, MockTransport, cache rules, 429, injection-ish values); ruff, mypy clean; pytest 839 passed / 2 skipped; typecheck OK; Playwright 16/16.
+- **Open:** never run against the live APIs (no network call made); real S2 field names follow the public docs.
+- **Next:** Track 1 task 3, paper card + quotes.
+
 ### 2026-11-30 — DEPTH-PLAN Wave 0: shared seams (done by Track 1)
 - **Models/agents:** Sonnet (direct)
 - **Done:** migrations `0003_paper.sql` (Track 1) and `0004_reader.sql` (Track 2) registered; `api.semanticscholar.org` added to the POST allowlist (SAFETY.md updated; OpenAlex/HF/arXiv/deadline list are GET-only so need no entry); `ui/reader_paper.py` (holds Activity) and `ui/reader_learn.py` mixins; TS `types/paper.ts`, `types/learn.ts`, `fake/paper.ts`, `fake/learn.ts`, `Api = ReaderApi & PaperApi & LearnApi`; empty slots `PaperCard`, `StoryActions`, `WhyLine`, `ScholarSettings`, `LearnSettings` rendered in Story/Settings; empty screens `Threads`, `Review` routed but **not in the nav** (an empty page would be visible to users; add the nav entry when the screen has content).

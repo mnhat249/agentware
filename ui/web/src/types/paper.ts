@@ -27,6 +27,12 @@ export interface ActivityView {
   history: { started_at: string; result: string; new_stories: number; problems: number }[];
 }
 
+export interface ScholarStatus {
+  papers: number;
+  key: boolean;
+}
+
 export interface PaperApi {
   activity(): Promise<ActivityView>;
+  scholar_status(): Promise<ScholarStatus>;
 }

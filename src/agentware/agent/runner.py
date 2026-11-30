@@ -251,6 +251,18 @@ class _Run:
             self.status_writer.update(usage=dict(outcome.usage))
         return outcome
 
+    def scholar(self, gateway: HttpGateway) -> None:
+        """Look up details of newly collected arXiv papers (Semantic Scholar, Hugging Face)."""
+        from agentware.scholar.service import ScholarService
+
+        service = ScholarService(
+            gateway, conn=self.conn, clock=self.deps.clock, sleep=self.killswitch.sleep
+        )
+        result = service.sync()
+        self.counts["papers_found"] = result.found
+        for problem in result.problems:
+            self.trace.emit("scholar", "error", message=problem)
+
     def maintenance(self, now: datetime) -> None:
         pipeline.maintenance(
             self.conn,
@@ -543,6 +555,10 @@ def _cycle(run: _Run, gateway: HttpGateway, *, only: set[str] | None, sources_on
         if reranked is not None:
             processed.ranked = reranked
             run.counts["stories"] = len(reranked)
+
+    if not run.dry_run:
+        run.killswitch.check()
+        run.isolated("scholar", lambda: run.scholar(gateway))
 
     run.killswitch.check()
     run.isolated("maintenance", lambda: run.maintenance(now))

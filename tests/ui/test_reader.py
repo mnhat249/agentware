@@ -168,3 +168,9 @@ def test_activity_and_term_are_json(db: sqlite3.Connection) -> None:
     r = reader()
     json.dumps(r.activity())
     assert r.term(999999) is None
+
+
+def test_scholar_status_never_returns_a_key(db: sqlite3.Connection, monkeypatch: Any) -> None:
+    monkeypatch.setenv("SEMANTIC_SCHOLAR_API_KEY", "s3cret-value")
+    out = reader().scholar_status()
+    assert out == {"papers": 0, "key": True} and "s3cret" not in json.dumps(out)

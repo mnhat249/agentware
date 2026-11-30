@@ -11,6 +11,7 @@ const STEP_TEXT: Record<string, string> = {
   collect: "Checking your sources…",
   pipeline: "Removing duplicates and off-topic posts…",
   summarize: "Writing summaries…",
+  scholar: "Looking up paper details…",
   deliver: "Saving your briefing…",
 };
 
