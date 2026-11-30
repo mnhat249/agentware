@@ -33,36 +33,39 @@ the Figma MCP call limit was reached. This table is the same mapping, kept by ha
 App-level compositions (no new primitives): **Story Card** (Figma node `2:668` = SDS Tags + Icon Button +
 tokens → `components/StoryCard.tsx`), **BackBar** (Button + TextHeading), **Counter** (TextHeading + TextSmall).
 
-## Screens
+## Screens (redesigned reader flow, [`redesign/`](redesign/))
 
-| Screen | File | Figma frame | Use cases |
-|---|---|---|---|
-| Onboarding | `screens/Onboarding.tsx` | — | UC-001 |
-| Feed | `screens/Feed.tsx` | `Screen/Feed/compact/light` (2:690) | UC-002, UC-004 |
-| Story detail | `screens/StoryDetail.tsx` | — | UC-003 (terms open the glossary) |
-| Run monitor | `screens/RunMonitor.tsx` | — (Figma limit) | UC-005, UC-006 |
-| Runs | `screens/Runs.tsx` | — | UC-011 |
-| Glossary / Term / Review | `screens/Glossary.tsx` | — | UC-008, UC-009 |
-| Sources | `screens/Sources.tsx` | — | UC-010 |
-| Settings | `screens/Settings.tsx` | — | UC-010 |
+| Screen | File | Use cases |
+|---|---|---|
+| Setup: welcome, topics, summaries status, background | `screens/Setup.tsx` | UC-R1 |
+| Today (also the first briefing: progress + stories as they arrive) | `screens/Today.tsx` | UC-R1, UC-R2, UC-R7 |
+| Story + term popover | `screens/Story.tsx`, `components/TermPopover.tsx` | UC-R3, UC-R4 |
+| Saved | `screens/Saved.tsx` | UC-R4 |
+| Following: topics, sources, AI terms | `screens/Following.tsx` | UC-R5 |
+| Activity: now, stop (kill switch), log, history, log folder | `screens/Activity.tsx` | UC-R6, UC-R9 |
+| Settings (presets; privacy and Advanced in accordions) | `screens/SettingsPage.tsx` | UC-R8 |
 
-Window sizes: **compact** (< 900 px): header with Run now, Run monitor and Menu. **Large** (≥ 900 px): left
-rail (SDS Navigation) and, on Stories, the list and the open story side by side, each scrolling on its own.
+Window sizes: **compact** (< 900 px): top bar (name, status line, Check now) and bottom tabs Today / Saved /
+Following / Settings; the status line opens Activity. **Large** (≥ 900 px): the same items plus Activity in a
+left rail, and the story opens beside the list.
 
-## States (UX-FLOWS §4)
+SDS components added for this flow: `Accordion` (Settings), `NavigationButton` in a row (tabs). From
+react-aria-components (SDS's own base) with SDS tokens: the term popover and the progress bar.
+Reader words live in `copy.ts`; the bridge is `src/agentware/ui/reader.py`.
+
+## States
 
 | State | Where | Action |
 |---|---|---|
-| Agent not running / not responding | Feed banner (alert), header "Agent not running" | **Start agent** (starts `agentware serve` in the background, once) |
-| Kill switch on | header (red), Feed banner, Run monitor alert | Resume runs |
-| First run / no stories yet | Onboarding; Feed empty state | Start first run / Run now |
-| No AI key | Feed banner, Onboarding, Settings | How to add a key |
-| AI quota used, offline, paused | Feed banner | — / Run now / Resume schedule |
-| All read | Feed (Unread, empty) | — (shows next run) |
-| No filter match | Feed empty state | Clear filters |
-| Summary pending / failed | Story card and detail (stored reason) | — |
-| Source paused / error | Sources, Run monitor table | — |
-| Run finished | Run monitor | Open feed |
+| First check | Today: "Preparing your first briefing…" + stories as they are ranked | Stop the agent · See details |
+| Agent stopped | status line (red), Today, Activity | Start again |
+| Agent not responding | status line, Today, Activity (the process id in `status.json` is checked) | Restart it |
+| Offline | Today | Try again |
+| Automatic checks paused | status line; Check now explains | Settings |
+| Summaries off | Today, setup, Settings (status only) | — (README) |
+| Up to date, empty, empty topic | Today | Check now · Show all topics |
+| Removing a feed, topic | Following | Remove / Keep |
+| Unsaving on Saved | Saved | Undo |
 
 ## Tokens
 

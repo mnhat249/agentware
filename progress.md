@@ -34,6 +34,12 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 14:03 UTC — arXiv papers section, merged into `dev`, run on real data
+- **Models/agents:** Sonnet 5.5 (main session) · Haiku `test-runner` · Opus `reviewer` (changes 0/3, then approve)
+- **Done:** user chose a separate section. Digest "New arXiv papers" (`digest.arxiv_papers` = 15); 20 of 40 summaries per run kept for papers (`summarize.arxiv_reserved`); review fixes: arXiv pages are never fetched (abstract used), paper-only stories get no HOT/NOTABLE label or toast and stay out of the main list. Commits `436cfd0`, `992cb75`, merged into local `dev` as `af0437c`.
+- **Tests run:** `ruff check` ok · `mypy src` no issues in 81 files · `pytest -q` 820 passed, 2 skipped · real `run --once` → exit 0, 505 items from 21 sources (arXiv 100, 1 request), 40 summaries done, 125 pending, digest has 20 main stories + 15 papers (all summarized), 0 error events, 0 key-shaped strings in traces.
+- **Open issues:** the last re-review minors (reserved slots when the section is off; section order relies on stored score) not fixed.
+
 ### 2026-11-30 13:55 UTC — Add arXiv as a direct source
 - **Models/agents:** Sonnet 5.5 (main session, implemented directly) · Haiku `test-runner` (verify)
 - **Done:** `collectors/arxiv.py` (official API, one request per fetch, newest 100 submissions in cs.AI/cs.CL/cs.CV/cs.LG, abstract-page links, `arxiv:<id>` entity key, versions collapse, error feed → source failure); `[arxiv]` in `feeds.toml` (interval 360 min); gateway spaces retries to `export.arxiv.org` by >= 3 s; papers are AI-only and skip the junk word rules; display-title authority 4; README + SAFETY.md. Branch `feature/arxiv` from `dev` ef1ceb9. Also ran the app on `dev` once more (13:45 UTC: exit 0, 40 more summaries, 64 pending).
@@ -41,6 +47,24 @@
 - **Tests run:** `ruff format --check` → 148 files already formatted · `ruff check` → All checks passed! · `mypy src` → no issues in 81 files · `pytest -q` → 814 passed, 2 skipped · arXiv tests 12 passed · live `run --once --sources-only --source arxiv` → 100 items, 1 request, exit 0. (`run-checks.js` fails here: its Python is not the worktree venv.)
 - **Open issues:** ranking preview on a copy of the real DB: 100 arXiv stories, **0 in the top 20** (best rank 27), because papers have no metric and are 3 days old on a Monday → not in the digest by default. Untested: timeouts, truncated feed, cross-source merge with HF Daily Papers. Not merged into `dev`, not pushed.
 - **Next:** user chooses how to prioritise arXiv and approves merging into `dev`.
+
+### 2026-11-30 13:49 UTC — Redesign built: new reader flow (S07b)
+- **Models/agents:** Opus 5.5 then Sonnet 5.5 (main session)
+- **Asked:** approved the redesign plan ("Duyệt, làm tiếp"). Defaults taken for the unanswered decisions: plain names for the 12 fields, 3 top stories, notifications for top stories only.
+- **Done:** ux-flow-designer phases 2–4 (`docs/ui/redesign/diagrams/`, 11 clickable wireframes, `UX-FLOWS.md` with copy deck). Backend: `ui/reader.py` (setup, topics, briefing, plain agent status, check/stop/start, activity, feed by link, log folder), `ui/process.py` (real process-liveness check), plain-language log lines in `app/monitor.py`. Web: new Setup, Today (+ first briefing), Story with term popover, Saved, Following, Activity, Settings; old S07 screens removed. README "The app" section; `SAFETY.md` window monitoring and kill switch.
+- **Bugs found and fixed before commit:** a dead idle agent looked alive forever (status is only rewritten on change), so the window would never restart it; "Check now" was silently ignored while checks were paused; re-enabling notifications left the hourly limit at 0; Today repeated the "Yesterday" heading because stories are ranked by score, now grouped by day first (test added; screen tests re-run, 16 passed).
+- **Tests run:** `ruff` check + format → pass · `mypy src` → no issues in 82 files · `pytest -q` → 811 passed, 2 skipped · `npm run typecheck` and `build` → OK · `npx playwright test` (light + dark, compact + large, axe-core, no-jargon check) → 16 passed. Read-only check of the bridge on the real data: 122 stories, 3 top stories, no agent process started.
+- **Open:** your review of the real window (not launched here: it starts a background agent that uses your key); rejected-key message; start with Windows + tray (S08). Not committed.
+
+### 2026-11-30 13:35 UTC — Redesign plan for the new-user flow (S07b), waiting for approval
+- **Models/agents:** Opus 5.5 (main session)
+- **Asked:** the UI is dev-facing and hard to understand; use the UI skills and plan a complete new-user flow from scratch (not a patch of the current, AI-slop flow).
+- **Done:** pulled `dev` (up to date). Fetched and read the four skills (impeccable 4.12 `shape`/`critique`/`onboard`/`clarify`/`distill`/`operate`; ux-flow-designer; ui-ux-pro-max data CSVs; Vercel Web Interface Guidelines). The impeccable launcher and ui-ux-pro-max `search.py` were **not executed** (downloaded code); their fallbacks were used. Discovery round answered: primary user = general reader, the app runs the agent itself, keys entered in the app. Wrote `docs/ui/redesign/REDESIGN-PLAN.md` (Nielsen critique of the S07 build, shape brief, new concept model and vocabulary, screen map, first-run and everyday flows, backend needs, timeline with a cut line) and `docs/ui/redesign/use-cases.md` (UC-R1…R9, ux-flow-designer Phase 1). Checked one premise in code: ranked stories are readable before summaries are written (runner order + autocommit).
+- **Tests run:** none (planning only; no code changed).
+- **Update 13:45:** your decision — no key entry in the app; the key comes from `.env` (git-ignored; `keys.py` reads the repo-root `.env` and `%LOCALAPPDATA%\Agentware\.env`, **not** `.env.example`) or Credential Manager. Plan and use cases changed to a read-only "Summaries on / off" status.
+- **Update 13:50:** on your OK, copied the stashed `.env.example` (with your key) to the git-ignored `.env` without reading it; `keys.key_status()` now reports `GEMINI_API_KEY` and `KEENABLE_API_KEY` set (source `.env`). The stash still holds the same file (local only).
+- **Open (🧑):** approve the use cases + plan; 3 open decisions (topic names, 3 or 5 top stories, notification default).
+- **Next:** on approval, ux-flow-designer Phases 2–4 (diagrams, clickable wireframes, handoff), then build B1–B5.
 
 ### 2026-11-30 07:05 UTC — Verify + review S01–S03, plan non-S04 work (in progress)
 - **Models/agents:** Opus (main) · 3 × Opus `reviewer` (S01, S02, S03) · Haiku `test-runner` (dev) · Opus `planner` · `implementer` F01 (Sonnet) + F02 (Opus)
@@ -129,7 +153,6 @@
 - **Tests run:** `git fetch`, `git log --all`, `git branch -a`, `git worktree list`. Tests on `dev` not run by me.
 - **Open issues:** `dev`'s progress.md still says S01/S02 "not pushed" and S03 "not committed", but all three are pushed.
 - **Next:** user picks the non-S04 work.
-
 
 ### 2026-11-30 13:40 UTC — Merge every unmerged branch into `dev`
 - **Models/agents:** Opus 5.5 (main session)

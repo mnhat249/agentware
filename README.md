@@ -49,8 +49,8 @@ cd agentware
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 
-# 3. Install (the [windows] extra adds real Windows toast notifications)
-pip install -e ".[windows]"
+# 3. Install ([ui] is the reading window, [windows] adds real Windows toast notifications)
+pip install -e ".[windows,ui]"
 
 # 4. Check it works (no network, no key)
 agentware --version
@@ -60,8 +60,24 @@ agentware run --once --dry-run
 agentware keys set gemini        # asks twice; paste with right-click or Ctrl+V (nothing is shown)
 agentware keys test gemini      # prints "ok" when the key works ("missing" if none is stored)
 
-# 6. Run one full cycle
-agentware run --once
+# 6. Open the app
+agentware ui                     # add --large for the wide window
+```
+
+### The app
+
+The window is the normal way to use Agentware. On first open it asks which topics you follow and how often to check, then builds your first briefing: stories appear as soon as they are merged and ranked, and summaries fill in after that. You do not start anything else, the window starts the background agent (`agentware serve`) itself and the agent keeps checking after you close the window.
+
+- **Today** (top stories, then by day), **Saved**, **Following** (topics, sources, your own feeds, AI terms), **Settings**.
+- **Activity** (tap the status line under the app name): what the agent is doing in plain words, history, **Stop the agent** (the kill switch; also stops the background agent from checking) and **Open the log folder** (the audit trail).
+- No key is typed into the app. It reads the one from step 5, or from `.env` (see below), and shows only whether summaries are on.
+
+The window uses the Microsoft Edge WebView2 runtime, which ships with Windows 11 and current Windows 10. The built web files are in the repository, so Node.js is not needed.
+
+### Command line only
+
+```powershell
+agentware run --once             # one full cycle: collect, merge, summarize, write the digest
 ```
 
 If `Activate.ps1` is blocked ("running scripts is disabled"), run this once and activate again:

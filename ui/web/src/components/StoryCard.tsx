@@ -1,75 +1,54 @@
-// Figma: component "Story Card" (node 2:668) — SDS Tags + SDS Icon Button + SDS tokens.
+// Briefing card (redesign): title, one-line summary when there is one, topic · sources · age,
+// Save. No labels like "Hot", no "Summary pending" line, no source ids.
 import { IconBookmark } from "icons";
-import { IconButton, Tag, TextSmall, TextStrong } from "primitives";
-import { ageLabel } from "../api";
-import type { StoryCard as Card } from "../types";
-
-const LABELS: Record<string, { text: string; scheme: "danger" | "brand" }> = {
-  hot: { text: "Hot", scheme: "danger" },
-  notable: { text: "Notable", scheme: "brand" },
-};
-
-export function summaryLine(card: Card): string {
-  if (card.summary_status === "done" && card.intro) return card.intro;
-  if (card.summary_status === "failed") return "Summary failed; the source text is shown instead.";
-  return `Summary pending: ${card.pending_reason ?? "waiting for the next run"}`;
-}
+import { IconButton, TextSmall, TextStrong } from "primitives";
+import { age, sourcesLabel } from "../copy";
+import type { ReaderCard } from "../types";
 
 export function StoryCard({
   card,
+  top = false,
   selected = false,
   onOpen,
   onToggleSaved,
 }: {
-  card: Card;
+  card: ReaderCard;
+  top?: boolean;
   selected?: boolean;
   onOpen: (id: number) => void;
   onToggleSaved: (id: number) => void;
 }) {
-  const label = LABELS[card.label];
-  const meta = [
-    `Seen in ${card.n_sources} ${card.n_sources === 1 ? "source" : "sources"}`,
-    ageLabel(card.age_hours),
-    card.sources.slice(0, 2).join(", "),
-  ].filter(Boolean);
+  const summary = card.summary_status === "done" && card.intro ? card.intro : null;
+  const meta = [card.topic, sourcesLabel(card.n_sources), age(card.age_hours)].filter(Boolean).join(" · ");
   return (
     <article
-      className={`story-card${card.read ? " is-read" : ""}${selected ? " is-selected" : ""}`}
-      aria-label={card.title}
+      className={`story-card${top ? " is-top" : ""}${card.read ? " is-read" : ""}${selected ? " is-selected" : ""}`}
       aria-current={selected || undefined}
     >
-      <div className="story-card-top">
-        {label && (
-          <Tag scheme={label.scheme} variant="secondary">
-            {label.text}
-          </Tag>
+      <div className="story-card-main">
+        <button className="story-card-open" onClick={() => onOpen(card.id)}>
+          <TextStrong className="story-card-title">{card.title}</TextStrong>
+        </button>
+        {summary && (
+          <TextSmall className="story-card-summary" lineClamp={top ? 3 : 2}>
+            {summary}
+          </TextSmall>
         )}
-        <span className="spacer" />
-        <IconButton
-          variant="subtle"
-          size="small"
-          aria-label={card.saved ? "Remove from saved" : "Save story"}
-          aria-pressed={card.saved}
-          className={card.saved ? "is-saved" : undefined}
-          onPress={() => onToggleSaved(card.id)}
-        >
-          <IconBookmark />
-        </IconButton>
+        <TextSmall className="muted">
+          {meta}
+          {card.read ? " · read" : ""}
+        </TextSmall>
       </div>
-      <button className="story-card-open" onClick={() => onOpen(card.id)}>
-        <TextStrong>{card.title}</TextStrong>
-      </button>
-      <TextSmall className="story-card-summary" lineClamp={3}>
-        {summaryLine(card)}
-      </TextSmall>
-      <div className="story-card-meta">
-        {card.fields.slice(0, 2).map((f) => (
-          <Tag key={f} scheme="neutral" variant="secondary">
-            {f}
-          </Tag>
-        ))}
-        <TextSmall className="muted">{meta.join(" · ")}</TextSmall>
-      </div>
+      <IconButton
+        variant="subtle"
+        size="small"
+        aria-label={card.saved ? "Remove from Saved" : "Save this story"}
+        aria-pressed={card.saved}
+        className={card.saved ? "is-saved" : undefined}
+        onPress={() => onToggleSaved(card.id)}
+      >
+        <IconBookmark />
+      </IconButton>
     </article>
   );
 }

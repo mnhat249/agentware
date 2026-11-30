@@ -175,18 +175,37 @@ def _name(names: dict[str, str], source: Any) -> str:
     return names.get(sid, sid) or "source"
 
 
+# Log lines are read by people who are not engineers (the Activity page); the full detail
+# stays in the trace file. Drop reasons in plain words:
+_DROP_WORDS = {
+    "ad": "an ad",
+    "spam": "spam",
+    "course": "a course or tutorial",
+    "giveaway": "a giveaway",
+    "hiring": "a job post",
+    "webinar": "a webinar",
+    "off_topic": "not about AI",
+    "low_popularity": "too little interest",
+    "duplicate": "already in your briefing",
+    "tombstoned": "removed by the source",
+    "stale": "too old",
+}
+_END_WORDS = {"ok": "Finished", "failed": "Didn't finish — the details are in the log file"}
+
+
 def _apply(out: RunProgress, e: dict[str, Any], names: dict[str, str]) -> None:
     event, step, decision = e.get("event"), e.get("step"), e.get("decision")
     source = e.get("source")
     line: str | None = None
     if event == "run_start":
-        line = f"Run started ({e.get('trigger', 'manual')})"
+        trigger = "you pressed Check now" if e.get("trigger") == "run_now" else "on schedule"
+        line = f"Started checking for news ({trigger})"
     elif event == "run_end":
         out.finished, out.status = True, str(e.get("status") or "")
         line = (
-            "Run stopped by kill switch · in-flight requests cancelled"
+            "Stopped by you — the check ended early"
             if out.status == "killed"
-            else f"Run finished · {out.status}"
+            else _END_WORDS.get(out.status, "Finished")
         )
     elif event == "tool_call" and step == "collect" and source:
         row = out.sources.setdefault(str(source), SourceRow(str(source)))
@@ -198,41 +217,39 @@ def _apply(out: RunProgress, e: dict[str, Any], names: dict[str, str]) -> None:
         row = out.sources.setdefault(str(source), SourceRow(str(source)))
         row.state, row.items, row.ms = "ok", int(e.get("items") or 0), e.get("ms")
         row.message = e.get("note") or row.message
-        line = f"Fetched {_name(names, source)} · {row.items} items"
+        line = f"{_name(names, source)}: {row.items} {'post' if row.items == 1 else 'posts'}"
     elif event == "decision" and decision == "skip_source" and source:
         row = out.sources.setdefault(str(source), SourceRow(str(source)))
         row.state, row.message = "skipped", str(e.get("reason") or "")
     elif event == "error" and step == "collect" and source:
         row = out.sources.setdefault(str(source), SourceRow(str(source)))
         row.state, row.message = "error", str(e.get("message") or e.get("error") or "error")
-        line = f"{_name(names, source)}: {row.message}"
+        line = f"{_name(names, source)} didn't answer — it's retried next time"
     elif event == "decision" and decision == "drop":
         reason = str(e.get("reason") or "dropped")
         out.dropped[reason] += 1
         title = str(e.get("title") or "")[:80]
-        line = f"Dropped “{title}” · {reason}" if title else None
+        words = _DROP_WORDS.get(reason, reason.replace("_", " "))
+        line = f"Skipped “{title}” — {words}" if title else None
     elif event == "decision" and decision == "merge":
         out.merged += 1
         title = str(e.get("title") or "")[:80]
-        line = f"Merged “{title}” · same {str(e.get('layer') or '').replace('_', ' ')}"
+        line = f"“{title}” was the same story as another one — merged"
     elif event == "decision" and decision == "new_story":
         out.new_stories += 1
     elif event == "decision" and decision == "probation":
         out.probation += 1
     elif event == "llm_call":
         out.llm_calls += 1
-        if e.get("ok"):
-            line = (
-                f"AI summary call · {e.get('provider')} · {e.get('items', 0)} stories · "
-                f"{e.get('total_tokens', 0)} tokens"
-            )
-        else:
-            line = f"AI call failed · {e.get('provider')} · {e.get('message') or e.get('error')}"
+        n = int(e.get("items") or 0)
+        line = (
+            f"Wrote {n} {'summary' if n == 1 else 'summaries'}"
+            if e.get("ok")
+            else "Couldn't write summaries this time — they're retried next check"
+        )
     elif event == "error":
-        line = f"Error in {step}: {e.get('message') or e.get('error')}"
-    elif event == "warning":
-        line = f"Warning: {e.get('message')}"
+        line = "Something went wrong — the details are in the log file"
     elif event == "decision" and decision in ("egress_blocked", "suspicious_item"):
-        line = f"Guardrail: {decision.replace('_', ' ')}"
+        line = "Blocked something unsafe in a news item (safety guardrail)"
     if line:
         out.log.append(line)

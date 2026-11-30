@@ -1,141 +1,89 @@
+// Redesigned reader app (docs/ui/redesign): setup on first open, then Today · Saved ·
+// Following · Settings, with Activity behind the status line. The app keeps the agent alive.
 import { useCustomMediaQuery } from "hooks";
-import {
-  IconActivity,
-  IconAlertTriangle,
-  IconBookOpen,
-  IconClock,
-  IconInfo,
-  IconList,
-  IconMenu,
-  IconRss,
-  IconSettings,
-} from "icons";
-import {
-  Button,
-  IconButton,
-  MenuButton,
-  MenuItem,
-  Navigation,
-  NavigationButton,
-  Notification,
-  TextSmall,
-  TextStrong,
-} from "primitives";
+import { IconActivity, IconBookmark, IconList, IconRss, IconSettings } from "icons";
+import { Button, Navigation, NavigationButton, Notification, TextSmall, TextStrong } from "primitives";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, timeLabel } from "./api";
-import { Feed } from "./screens/Feed";
-import { Glossary } from "./screens/Glossary";
-import { Onboarding } from "./screens/Onboarding";
-import { RunMonitor } from "./screens/RunMonitor";
-import { Runs } from "./screens/Runs";
-import { Settings } from "./screens/Settings";
-import { Sources } from "./screens/Sources";
-import { StoryDetail } from "./screens/StoryDetail";
-import type { AppState } from "./types";
+import { api } from "./api";
+import { statusLine } from "./copy";
+import { Activity } from "./screens/Activity";
+import { Following } from "./screens/Following";
+import { Saved } from "./screens/Saved";
+import { SettingsPage } from "./screens/SettingsPage";
+import { Setup } from "./screens/Setup";
+import { Story } from "./screens/Story";
+import { Today } from "./screens/Today";
+import type { ReaderStatus } from "./types";
 
-type Page = "feed" | "monitor" | "glossary" | "sources" | "runs" | "settings";
-type Screen =
-  | { name: Page; termId?: number }
-  | { name: "detail"; id: number; back: Page };
+type Page = "today" | "saved" | "following" | "activity" | "settings";
+type Screen = { name: Page; termId?: number } | { name: "story"; id: number; back: Page };
 
-const ALERTS = new Set(["killed", "stale", "offline", "agent_off"]);
-const RUN_NOW_NOTES: Record<string, string> = {
-  requested: "Run requested: it starts within 30 seconds.",
-  already_running: "A run is already in progress.",
-  killed: "The kill switch is on. Resume runs in the Run monitor first.",
-};
-const ACTION_LABELS: Record<string, string> = {
-  start_agent: "Start agent",
-  resume: "Resume runs",
-  run_now: "Run now",
-  key_help: "How to add a key",
-  resume_schedule: "Resume schedule",
-  open_traces: "Open Run monitor",
-};
 const NAV: { id: Page; label: string; icon: ReactNode }[] = [
-  { id: "feed", label: "Stories", icon: <IconList /> },
-  { id: "monitor", label: "Run monitor", icon: <IconActivity /> },
-  { id: "runs", label: "Runs", icon: <IconClock /> },
-  { id: "glossary", label: "Glossary", icon: <IconBookOpen /> },
-  { id: "sources", label: "Sources", icon: <IconRss /> },
+  { id: "today", label: "Today", icon: <IconList /> },
+  { id: "saved", label: "Saved", icon: <IconBookmark /> },
+  { id: "following", label: "Following", icon: <IconRss /> },
   { id: "settings", label: "Settings", icon: <IconSettings /> },
 ];
+const BACK_LABEL: Record<Page, string> = {
+  today: "Today",
+  saved: "Saved",
+  following: "Following",
+  activity: "Activity",
+  settings: "Settings",
+};
+const CHECK_NOTES: Record<string, string> = {
+  requested: "Checking for news — new stories appear here as they're ready.",
+  already_running: "Already checking for news.",
+  killed: "The agent is stopped. Start it again from Activity to check for news.",
+  paused: "Automatic checks are paused. Turn that off in Settings to check for news.",
+};
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>({ name: "feed" });
-  const [state, setState] = useState<AppState | null>(null);
-  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const [setupDone, setSetupDone] = useState<boolean | null>(null);
+  const [firstRun, setFirstRun] = useState(false);
+  const [screen, setScreen] = useState<Screen>({ name: "today" });
+  const [status, setStatus] = useState<ReaderStatus | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  // Large window (≈1200 × 800): left rail + Feed and detail side by side.
   const large = useCustomMediaQuery("(min-width: 900px)");
 
-  const refreshState = useCallback(async () => {
-    setState(await (await api()).app_state());
-  }, []);
+  const refreshStatus = useCallback(async () => setStatus(await (await api()).status()), []);
 
   useEffect(() => {
-    void api().then((a) => a.onboarding().then((o) => setOnboarded(o.done)));
-    void refreshState();
-    const timer = window.setInterval(() => void refreshState(), 5000);
-    return () => window.clearInterval(timer);
-  }, [refreshState]);
+    void api().then(async (a) => {
+      const s = await a.setup_state();
+      setSetupDone(s.done);
+      if (s.done) await a.ensure_agent(); // the app keeps the background agent alive
+      void refreshStatus();
+    });
+    const t = window.setInterval(() => void refreshStatus(), 5000);
+    return () => window.clearInterval(t);
+  }, [refreshStatus]);
 
   const go = (name: Page, termId?: number) => {
     setNote(null);
     setScreen({ name, termId });
-    if (name === "feed") setRefreshKey((k) => k + 1);
-    void refreshState();
+    if (name === "today") setRefreshKey((k) => k + 1);
   };
-  const home = () => go("feed");
-
-  const runNow = async () => {
-    const result = await (await api()).run_now();
-    setNote(RUN_NOW_NOTES[result] ?? result);
-    void refreshState();
+  const checkNow = async () => {
+    const res = await (await api()).check_now();
+    setNote(CHECK_NOTES[res.check] ?? null);
+    setRefreshKey((k) => k + 1);
+    void refreshStatus();
   };
+  const onFirstDone = useCallback(() => setFirstRun(false), []);
 
-  const doAction = async (action: string) => {
-    const a = await api();
-    if (action === "start_agent") {
-      const res = await a.start_agent();
-      setNote(res.ok ? "Agent starting: the status updates within a few seconds." : (res.error ?? null));
-    } else if (action === "resume") {
-      await a.resume();
-    } else if (action === "resume_schedule") {
-      await a.resume_schedule();
-    } else if (action === "run_now") {
-      return runNow();
-    } else if (action === "key_help") {
-      return go("settings");
-    } else if (action === "open_traces") {
-      return go("monitor");
-    }
-    void refreshState();
-  };
-
-  const runLine = !state
-    ? ""
-    : state.states.includes("killed")
-      ? "Stopped · kill switch on"
-      : state.run_state === "running"
-        ? "Running now"
-        : state.states.includes("agent_off")
-          ? "Agent not running"
-          : state.states.includes("paused")
-            ? "Scheduled runs paused"
-            : state.next_run_at
-              ? `Next run ${timeLabel(state.next_run_at)}`
-              : "";
-
-  if (onboarded === false) {
+  if (setupDone === null) return null;
+  if (!setupDone) {
     return (
       <div className="app">
         <main className="app-body">
-          <Onboarding
+          <Setup
             onDone={(started) => {
-              setOnboarded(true);
-              go(started ? "monitor" : "feed");
+              setSetupDone(true);
+              setFirstRun(started);
+              go("today");
+              void refreshStatus();
             }}
           />
         </main>
@@ -143,127 +91,90 @@ export default function App() {
     );
   }
 
-  const current: Page = screen.name === "detail" ? screen.back : screen.name;
-  const showBanner = state && state.primary !== "ok" && current === "feed";
-  const banner = showBanner && (
-    <Notification
-      variant={ALERTS.has(state.primary) ? "alert" : "message"}
-      icon={ALERTS.has(state.primary) ? <IconAlertTriangle size="20" /> : <IconInfo size="20" />}
-    >
-      <TextSmall elementType="p">{state.message}</TextSmall>
-      {state.action && ACTION_LABELS[state.action] && (
-        <Button size="small" variant="neutral" onPress={() => void doAction(state.action!)}>
-          {ACTION_LABELS[state.action]}
-        </Button>
-      )}
-    </Notification>
-  );
-
-  const openStory = (id: number, back: Page = "feed") => setScreen({ name: "detail", id, back });
-  const openTerm = (termId: number) => go("glossary", termId);
-  const feed = (
-    <Feed
+  const current: Page = screen.name === "story" ? screen.back : screen.name;
+  const openStory = (id: number) => setScreen({ name: "story", id, back: current });
+  const moreAboutTerm = (termId: number) => go("following", termId);
+  const selectedId = screen.name === "story" ? screen.id : undefined;
+  const today = (
+    <Today
+      firstRun={firstRun}
+      selectedId={selectedId}
       refreshKey={refreshKey}
-      nextRun={runLine}
-      onRunNow={() => void runNow()}
-      selectedId={screen.name === "detail" ? screen.id : undefined}
-      onOpen={(id) => openStory(id)}
+      onOpen={openStory}
+      onActivity={() => go("activity")}
+      onFirstDone={onFirstDone}
     />
   );
 
   let body: ReactNode;
-  if (screen.name === "detail" && large && screen.back === "feed") {
-    // Large window: the list stays on the left, the story opens on the right.
+  if (screen.name === "story" && large && (screen.back === "today" || screen.back === "saved")) {
     body = (
       <div className="split">
-        <div className="split-list">
-          {banner}
-          {feed}
-        </div>
+        <div className="split-list">{screen.back === "today" ? today : <Saved onOpen={openStory} selectedId={selectedId} />}</div>
         <div className="split-detail">
-          <StoryDetail id={screen.id} showBack={false} onBack={home} onOpenTerm={openTerm} />
+          <Story id={screen.id} backLabel={BACK_LABEL[screen.back]} showBack={false} onBack={() => go(screen.back)} onMoreAboutTerm={moreAboutTerm} />
         </div>
       </div>
     );
-  } else if (screen.name === "detail") {
-    body = <StoryDetail id={screen.id} onBack={() => go(screen.back)} onOpenTerm={openTerm} />;
-  } else if (screen.name === "feed") {
+  } else if (screen.name === "story") {
+    body = <Story id={screen.id} backLabel={BACK_LABEL[screen.back]} onBack={() => go(screen.back)} onMoreAboutTerm={moreAboutTerm} />;
+  } else if (screen.name === "today") {
+    body = today;
+  } else if (screen.name === "saved") {
+    body = <Saved onOpen={openStory} />;
+  } else if (screen.name === "following") {
+    body = <Following key={screen.termId ?? "all"} termId={screen.termId} />;
+  } else if (screen.name === "activity") {
+    body = <Activity />;
+  } else {
     body = (
-      <>
-        {banner}
-        {feed}
-      </>
-    );
-  } else if (screen.name === "monitor") {
-    body = <RunMonitor onBack={home} />;
-  } else if (screen.name === "runs") {
-    body = <Runs onBack={home} onMonitor={() => go("monitor")} />;
-  } else if (screen.name === "glossary") {
-    body = (
-      <Glossary
-        key={screen.termId ?? "all"}
-        termId={screen.termId}
-        onBack={home}
-        onOpenStory={(id) => openStory(id, "glossary")}
+      <SettingsPage
+        onActivity={() => go("activity")}
+        onRunSetup={() => {
+          setSetupDone(false);
+        }}
       />
     );
-  } else if (screen.name === "sources") {
-    body = <Sources onBack={home} />;
-  } else {
-    body = <Settings onBack={home} />;
   }
+
+  const nav = (direction: "row" | "column") => (
+    <Navigation direction={direction} className={direction === "row" ? "app-tabs" : "app-rail"} aria-label="Main">
+      {[...NAV, ...(direction === "column" ? [{ id: "activity" as Page, label: "Activity", icon: <IconActivity /> }] : [])].map((m) => (
+        <NavigationButton
+          key={m.id}
+          direction={direction === "row" ? "column" : "row"}
+          size="small"
+          icon={m.icon}
+          isSelected={current === m.id}
+          aria-current={current === m.id ? "page" : undefined}
+          onPress={() => go(m.id)}
+        >
+          {m.label}
+        </NavigationButton>
+      ))}
+    </Navigation>
+  );
 
   return (
     <div className={`app${large ? " is-large" : ""}`}>
       <header className="app-header">
         <div className="app-title">
           <TextStrong>Agentware</TextStrong>
-          <TextSmall className={state?.states.includes("killed") ? "danger" : "muted"} aria-live="polite">
-            {runLine}
-          </TextSmall>
+          <button
+            className={`status-line${status?.state === "stopped" || status?.state === "not_responding" ? " danger" : ""}`}
+            onClick={() => go("activity")}
+            aria-label={`${statusLine(status)}. Open Activity`}
+          >
+            <TextSmall aria-live="polite">{statusLine(status)}</TextSmall>
+          </button>
         </div>
-        <Button size="small" onPress={() => void runNow()}>
-          Run now
+        <Button size="small" variant="neutral" isDisabled={status?.state === "checking"} onPress={() => void checkNow()}>
+          {status?.state === "checking" ? "Checking…" : "Check now"}
         </Button>
-        {!large && (
-          <>
-            <IconButton variant="subtle" size="small" aria-label="Open the run monitor" onPress={() => go("monitor")}>
-              <IconActivity />
-            </IconButton>
-            <MenuButton
-              label="Menu"
-              icon={<IconMenu />}
-              variant="subtle"
-              placement="bottom end"
-              onAction={(key) => go(key as Page)}
-            >
-              {NAV.map((m) => (
-                <MenuItem key={m.id} id={m.id}>
-                  {m.label}
-                </MenuItem>
-              ))}
-            </MenuButton>
-          </>
-        )}
       </header>
 
       <div className="app-frame">
-        {large && (
-          <Navigation direction="column" className="app-rail" aria-label="Main">
-            {NAV.map((m) => (
-              <NavigationButton
-                key={m.id}
-                direction="row"
-                size="small"
-                icon={m.icon}
-                isSelected={current === m.id}
-                onPress={() => go(m.id)}
-              >
-                {m.label}
-              </NavigationButton>
-            ))}
-          </Navigation>
-        )}
+        {large && nav("column")}
         <main className="app-body">
           {note && (
             <Notification onClick={() => setNote(null)}>
@@ -273,6 +184,7 @@ export default function App() {
           {body}
         </main>
       </div>
+      {!large && nav("row")}
     </div>
   );
 }
