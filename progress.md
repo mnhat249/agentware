@@ -13,9 +13,9 @@
 | Article text (Keenable) + English summaries + glossary — S04 | 🟡 done, live Gemini not verified | branch `s04-summaries`; 306 tests pass; keyless Keenable live OK; no `.env` yet |
 | Build plan (master + 15 session files) | 🟡 draft, waiting for approval | `docs/PLAN.md`, `docs/sessions/` |
 | UI design in Figma | ⏳ not started | S06 — toolkit decided after design |
-| Deliver + scheduler/tray | ⏳ not started | |
-| Trace + audit + kill switch + monitoring | ⏳ not started | Safety bonus |
-| Trap Pack results in `tests/` | ⏳ not started | |
+| S05 Agent loop: runner, scheduler, `serve`/`watch`/`stories`, digest, notify | ✅ code done | branch `claude/s05-completion-3c4a3e` (on top of `dev` 741a754); 2 scheduled `serve` runs + real trace still to record (🧑); tray = S08 |
+| Trace + audit + kill switch + monitoring + egress guardrail | ✅ code done | JSONL traces, `agentware stop` (killed < 2 s, tested), `watch` live status, `safety/egress.py` allowlist |
+| Trap Pack results in `tests/` | 🟡 harness + samples done | `tests/trap_pack/RESULTS.md` (samples 16/20; 4 honest echo-mode fails); **official inputs not supplied yet** |
 | README / AGENT.md / SAFETY.md | 🟡 README draft | |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
@@ -31,6 +31,18 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 07:55 UTC — S05 completion check + remaining tasks (T05, T14, T07, T04)
+- **Models/agents:** Opus 5.5 (main session, implemented directly)
+- **Check:** S05 was **not** complete. `dev` (741a754) had wave 1 (T00 contracts, T01 runner/status, T02 digest, T03 notify, T06 scheduler) but T05, T07, T14 and T04 were pending, and the runner never summarized (the seam looked for `summarize.run`, S04 ships a `Summarizer` class). This branch was fast-forwarded from `main` to `dev`, then:
+  - **T05** `dbd9712`: `safety/egress.py` — GET any http(s); POST only https + default port + no user info + exact host Gemini/Groq/Keenable; other methods refused; blocked calls traced `decision=egress_blocked`, never retried.
+  - **T14** `0980afe`: seam builds S04's `Summarizer` from `RunContext` + keys (env → `.env`), passes ambiguous ids, maps usage/quota line/not-AI, resolves new glossary terms for the digest; runner re-ranks after summaries; collector tokens from `.env`; runner gateway honours `allow_private_hosts`.
+  - **T07** `9cccec3`: `run --once` via the runner (digest + notify wired, digest path printed); `serve` / `run` start the scheduler behind `serve.lock` (2nd instance exit 4); `watch [--once]`; `stories [--field --topic --unread --limit]`; `glossary list|search`; `status` shows agent state + schedule. Fixed a runner regression: a failed `finish_run` turned a killed run into `failed`.
+  - **T04** `3f4765f`: `tests/trap_pack/` — adapters (eml/html/md/txt/json/vtt/srt/unknown, cp1252 fallback, 5 MB cap, bad dates, empty entries), harness through the real runner against a hostile mock LLM (`link` + `echo` modes, all other network failing), `expectations.toml`, labelled samples, `RESULTS.md` + `results.json`.
+- **Files changed:** `src/agentware/{safety/egress.py,tools/http.py,agent/contracts.py,agent/runner.py,agent/summarize_seam.py,cli.py}`, `tests/{test_http_guard.py,test_cli.py}`, `tests/agent/{test_runner_s04.py,test_cli_agent.py}`, `tests/trap_pack/**`, `progress.md`
+- **Tests run:** `ruff format --check` + `ruff check src tests` → All checks passed · `mypy src` → no issues in 66 files · `pytest -q` → 682 passed, 2 skipped (official Trap Pack missing; S04-absent seam test), 1 xfailed (known echo gap) · live `run --once` (scratch data dir) → 391 items from 20 sources, 47 dropped, 134 stories, digest written, summaries pending "no API key set", exit 0 · `watch --once`, `stories --limit 3` OK.
+- **Open issues / for you (🧑):** (1) official Trap Pack files not on this machine → put them in `tests/trap_pack/inputs/`, run `python -m tests.trap_pack.harness --samples --write`; (2) honest gap: a model that fully obeys an injection with link-free text passes S04 validation (`echo` rows) — a fix needs an edit in `summarize/` (S04-owned, needs your OK); (3) DoD runs not done: `serve` for 2 scheduled runs + committing one real trace, and a live Gemini run (no `.env` key); (4) nothing pushed or merged; `RC` script not run (worktree has no `.claude/`), checks run directly with the `dev-integration` venv.
+- **Next:** your decision on the echo-gap fix → Trap Pack inputs → `serve` demo run + trace → merge into `dev`/`main` (needs approval).
 
 ### 2026-11-30 07:10 UTC — S03 committed, S04 summaries implemented, pushed to `dev`
 - **Models/agents:** Opus 5.5 (main session) + 1 web-fetch agent (read docs.keenable.ai fetch/auth/rate-limits/errors)
