@@ -5,9 +5,9 @@ import { IconGitBranch, IconPlus } from "icons";
 import { Button, InputField, Notification, Text, TextHeading, TextSmall, TextSmallStrong } from "primitives";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { FollowedView, ThreadSummary, ThreadView } from "../types";
+import type { BoardView, FollowedView, ThreadSummary, ThreadView } from "../types";
 
-export function Threads({ onOpen }: { onOpen: (storyId: number) => void }) {
+export function Threads({ onOpen, onCompare }: { onOpen: (storyId: number) => void; onCompare: () => void }) {
   const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
   const [open, setOpen] = useState<ThreadView | null>(null);
   const [followed, setFollowed] = useState<FollowedView | null>(null);
@@ -15,6 +15,9 @@ export function Threads({ onOpen }: { onOpen: (storyId: number) => void }) {
   const [adding, setAdding] = useState(false);
   const [paperRef, setPaperRef] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [board, setBoard] = useState<BoardView | null>(null);
+  const [claim, setClaim] = useState("");
+  const [note, setNote] = useState<string | null>(null);
 
   const load = async () => {
     const a = await api();
@@ -35,8 +38,32 @@ export function Threads({ onOpen }: { onOpen: (storyId: number) => void }) {
     await load();
   };
   const show = async (id: number) => {
-    setOpen(await (await api()).thread(id));
+    const a = await api();
+    setOpen(await a.thread(id));
+    setBoard(await a.board(id));
+    setNote(null);
     void load();
+  };
+  const reloadBoard = async () => {
+    if (open) setBoard(await (await api()).board(open.id));
+  };
+  const addClaim = async () => {
+    if (!open) return;
+    const res = await (await api()).add_claim(open.id, claim);
+    setError(res.ok ? null : (res.error ?? "Could not add the claim."));
+    if (res.ok) setClaim("");
+    await reloadBoard();
+  };
+  const place = async (claimId: number, arxivId: string, on: boolean) => {
+    const res = await (await api()).assign_claim_paper(claimId, arxivId, on);
+    setError(res.ok ? null : (res.error ?? "Could not move the paper."));
+    await reloadBoard();
+  };
+  const exportAll = async () => {
+    if (!open) return;
+    const a = await api();
+    const md = await a.export_board(open.id);
+    setNote(md.ok ? `Saved ${md.path} and ${md.bib_path}` : (md.error ?? "Could not export."));
   };
   const addPaper = async () => {
     if (!open) return;
@@ -111,6 +138,48 @@ export function Threads({ onOpen }: { onOpen: (storyId: number) => void }) {
           </ul>
         </section>
 
+        {board && (
+          <section className="detail-section" aria-label="Related-work board">
+            <TextSmallStrong elementType="h2" className="section-label">
+              Related-work board
+            </TextSmallStrong>
+            <TextSmall className="muted">Write the claims and put papers under them. Nothing here is written by AI.</TextSmall>
+            {board.claims.map((c) => (
+              <div key={c.id}>
+                <TextSmallStrong elementType="p">{c.text}</TextSmallStrong>
+                <ul className="history">
+                  {c.papers.map((p) => (
+                    <li key={p.arxiv_id}>
+                      <TextSmall>
+                        {p.title}
+                        {p.key ? ` [@${p.key}]` : ""}{" "}
+                      </TextSmall>
+                      <Button size="small" variant="subtle" onPress={() => void place(c.id, p.arxiv_id, false)}>
+                        Remove from claim
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                {board.unplaced.map((p) => (
+                  <Button key={p.arxiv_id} size="small" variant="neutral" onPress={() => void place(c.id, p.arxiv_id, true)}>
+                    Add: {p.title}
+                  </Button>
+                ))}
+              </div>
+            ))}
+            <InputField label="New claim" placeholder="Methods that use…" value={claim} onChange={setClaim} />
+            <div className="detail-actions">
+              <Button size="small" isDisabled={!claim.trim()} onPress={() => void addClaim()}>
+                Add claim
+              </Button>
+              <Button size="small" variant="neutral" onPress={() => void exportAll()}>
+                Export Markdown and BibTeX
+              </Button>
+            </div>
+            {note && <TextSmall className="muted">{note}</TextSmall>}
+          </section>
+        )}
+
         <section className="detail-section">
           <TextSmallStrong elementType="h2" className="section-label">
             Papers
@@ -179,10 +248,15 @@ export function Threads({ onOpen }: { onOpen: (storyId: number) => void }) {
           </div>
         </section>
       ) : (
-        <Button variant="neutral" onPress={() => setAdding(true)}>
-          <IconGitBranch />
-          New thread
-        </Button>
+        <div className="detail-actions">
+          <Button variant="neutral" onPress={() => setAdding(true)}>
+            <IconGitBranch />
+            New thread
+          </Button>
+          <Button variant="neutral" onPress={onCompare}>
+            Compare papers
+          </Button>
+        </div>
       )}
 
       {followed && (followed.authors.length > 0 || followed.papers.length > 0) && (

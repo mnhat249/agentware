@@ -34,6 +34,13 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — DEPTH-PLAN Track 1, task 5 (WIP): BibTeX export, compare, related-work board
+- **Models/agents:** Sonnet (direct)
+- **Done (backend, tested):** `export/bibtex.py` (stable `author+year+word` keys, S2 BibTeX kept or rebuilt from arXiv metadata, escaping, never from AI text), `threads/board.py` + `store/board.py` + migration `0007_board.sql` (reader-written claims, papers assigned by hand, Markdown + .bib export), bridge methods `export_bibtex`, `comparable_papers`, `compare_papers`, `board`, `add_claim`, `delete_claim`, `assign_claim_paper`, `export_board`. `tests/scholar/test_export.py` 7 passed.
+- **WIP (UI):** `screens/Compare.tsx`, board section in `Threads.tsx`, fake data. typecheck OK, 20 of 22 Playwright runs pass; the new Playwright test "compare, related-work board and BibTeX export" still FAILS at the checkbox step (SDS `CheckboxField` role/name lookup) - fix the selector or use the SDS checkbox pattern. `.bib` not compiled with bibtex/biber (not installed here); only a structural check in tests.
+- **Not done:** full `pytest` / ruff / mypy re-run after the last edits; no live API call.
+- **Next:** fix that Playwright step, run `RC all`, then Track 1 is complete.
+
 ### 2026-11-30 — DEPTH-PLAN Track 1, task 4: threads, followed authors, earlier/later, scoop watch
 - **Models/agents:** Sonnet (direct)
 - **Done:** F12 threads (name + keywords + seed papers by arXiv id or link; stories matched locally with BM25, no network/LLM; "N new since you last looked", survives restarts; a new thread starts with existing matches marked seen); F13 follow authors (button on the paper card; "From people you follow" lists papers found after you followed); F14 earlier/later work (S2 references + citations of thread papers, cached 7 days, 6 papers per run, run step after paper cards); F15 scoop watch (papers citing 2+ of a thread's seeds, computed from the cached citations). Threads screen + nav entry; migration `0006_paper_links.sql`; thread papers are looked up by the scholar sync even if never collected; graph calls are GET-only, 429 not retried.

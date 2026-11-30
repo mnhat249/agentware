@@ -113,7 +113,50 @@ export interface FollowedView {
 
 type Done = { ok: boolean; error?: string };
 
+export interface BoardPaper {
+  arxiv_id: string;
+  title: string;
+  key: string | null;
+}
+
+export interface BoardView {
+  claims: { id: number; text: string; papers: BoardPaper[] }[];
+  unplaced: BoardPaper[];
+}
+
+export interface ExportResult {
+  ok: boolean;
+  error?: string;
+  path?: string;
+  bib_path?: string;
+  count?: number;
+  skipped?: number;
+}
+
+export interface CompareView {
+  ok: boolean;
+  error?: string;
+  papers: {
+    story_id: number;
+    title: string;
+    year: number | null;
+    venue: string | null;
+    tldr: string | null;
+    citations: number | null;
+    code_url: string | null;
+    fields: Partial<Record<"problem" | "method" | "data" | "results" | "limitations", CardField | null>>;
+  }[];
+}
+
 export interface PaperApi {
+  export_bibtex(scope: "saved" | "thread" | "stories", ref?: number | number[]): Promise<ExportResult>;
+  comparable_papers(): Promise<{ story_id: number; title: string; year: number | null }[]>;
+  compare_papers(storyIds: number[]): Promise<CompareView>;
+  board(threadId: number): Promise<BoardView>;
+  add_claim(threadId: number, text: string): Promise<{ ok: boolean; error?: string }>;
+  delete_claim(claimId: number): Promise<{ ok: boolean; error?: string }>;
+  assign_claim_paper(claimId: number, arxivId: string, on: boolean): Promise<{ ok: boolean; error?: string }>;
+  export_board(threadId: number): Promise<ExportResult>;
   threads(): Promise<ThreadSummary[]>;
   thread(id: number): Promise<ThreadView | null>;
   create_thread(name: string, keywords: string[], seeds: string[]): Promise<Done & { id?: number }>;

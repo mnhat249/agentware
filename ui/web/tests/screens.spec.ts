@@ -206,3 +206,27 @@ test("threads: list, open a thread, new stories and overlap", async ({ page }) =
   await noDevWords(page, "threads");
   expect(errors).toEqual([]);
 });
+
+test("compare, related-work board and BibTeX export", async ({ page }) => {
+  const errors = await open(page);
+  await tab(page, "Threads").click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Related-work board" })).toBeVisible();
+  await expect(page.getByText("Nothing here is written by AI.")).toBeVisible();
+  await expect(page.getByText(/\[@lovelace2026offline\]/)).toBeVisible();
+  await page.getByRole("button", { name: "Export Markdown and BibTeX" }).click();
+  await expect(page.getByText(/related-work-1\.md/)).toBeVisible();
+  await page.getByRole("button", { name: "All threads" }).click();
+  await page.getByRole("button", { name: "Compare papers" }).click();
+  await expect(page.getByRole("heading", { name: "Compare papers" })).toBeVisible();
+  await page.getByRole("button", { name: "Export saved papers (BibTeX)" }).click();
+  await expect(page.getByText(/Saved 3 entries/)).toBeVisible();
+  await page.getByRole("checkbox", { name: /Supercharging transformer/ }).check();
+  await page.getByRole("checkbox", { name: /End of Robot Learning/ }).check();
+  await page.getByRole("button", { name: "Compare 2" }).click();
+  await expect(page.getByText("Adds a learned gate to each residual path.")).toBeVisible();
+  await expect(page.getByText("Not stated in the abstract.").first()).toBeVisible();
+  await shot(page, "compare");
+  await noDevWords(page, "compare");
+  expect(errors).toEqual([]);
+});

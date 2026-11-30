@@ -512,6 +512,11 @@ body {
   margin: 0;
   padding-inline-start: 20px;
 }
+.compare-grid {
+  display: grid;
+  gap: var(--space-300, 12px);
+  align-items: start;
+}
 .paper-questions {
   display: grid;
   gap: var(--space-200, 8px);

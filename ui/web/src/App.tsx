@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { statusLine } from "./copy";
 import { Activity } from "./screens/Activity";
+import { Compare } from "./screens/Compare";
 import { Review } from "./screens/Review";
 import { Threads } from "./screens/Threads";
 import { Following } from "./screens/Following";
@@ -17,7 +18,7 @@ import { Story } from "./screens/Story";
 import { Today } from "./screens/Today";
 import type { ReaderStatus } from "./types";
 
-type Page = "today" | "saved" | "following" | "activity" | "settings" | "threads" | "review";
+type Page = "today" | "saved" | "following" | "activity" | "settings" | "threads" | "review" | "compare";
 type Screen = { name: Page; termId?: number } | { name: "story"; id: number; back: Page };
 
 const NAV: { id: Page; label: string; icon: ReactNode }[] = [
@@ -34,6 +35,7 @@ const BACK_LABEL: Record<Page, string> = {
   activity: "Activity",
   threads: "Threads",
   review: "Review",
+  compare: "Compare",
   settings: "Settings",
 };
 const CHECK_NOTES: Record<string, string> = {
@@ -130,7 +132,9 @@ export default function App() {
   } else if (screen.name === "following") {
     body = <Following key={screen.termId ?? "all"} termId={screen.termId} />;
   } else if (screen.name === "threads") {
-    body = <Threads onOpen={openStory} />;
+    body = <Threads onOpen={openStory} onCompare={() => go("compare")} />;
+  } else if (screen.name === "compare") {
+    body = <Compare onBack={() => go("threads")} />;
   } else if (screen.name === "review") {
     body = <Review />;
   } else if (screen.name === "activity") {

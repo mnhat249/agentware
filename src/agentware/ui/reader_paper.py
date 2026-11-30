@@ -4,15 +4,20 @@ scholar metadata, paper cards, threads and exports. Add methods here only;
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
+from agentware import paths
 from agentware.app import monitor
 from agentware.app.serialize import jsonable
+from agentware.export import bibtex
 from agentware.keys import get_key
 from agentware.scholar.service import S2_KEY_NAME
-from agentware.store import paper_cards, papers, repo
+from agentware.store import board, paper_cards, papers, repo
+from agentware.store import threads as thread_store
+from agentware.threads import board as thread_board
 from agentware.threads.service import ThreadError, ThreadService
 from agentware.timeutil import utcnow
 from agentware.ui.bridge import Bridge, JsonDict
@@ -144,6 +149,117 @@ class PaperBridgeMixin(Bridge):
             arxiv_id = paper_cards.paper_for_story(conn, int(story_id))
             return ThreadService(conn, utcnow).neighbors(arxiv_id) if arxiv_id else None
 
+    # --- BibTeX, compare, related-work board ------------------------------------------------
+
+    def _write_export(self, name: str, text: str) -> str:
+        folder = paths.data_dir() / "exports"
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / name
+        target.write_text(text, encoding="utf-8")
+        return str(target)
+
+    def export_bibtex(self, scope: str, ref: int | list[int] | None = None) -> JsonDict:
+        """Write a ``.bib`` of the saved papers (``saved``), a thread (``thread``, ``ref`` =
+        thread id) or chosen stories (``stories``, ``ref`` = story ids). Entries come from
+        Semantic Scholar or arXiv metadata, never from the AI."""
+        with closing(self._connect()) as conn:
+            if scope == "saved":
+                ids, name = board.saved_paper_ids(conn), "saved.bib"
+            elif scope == "thread" and isinstance(ref, int):
+                ids = [p["arxiv_id"] for p in thread_store.thread_papers(conn, ref)]
+                name = f"thread-{ref}.bib"
+            elif scope == "stories" and isinstance(ref, list):
+                ids = board.paper_ids_for_stories(conn, [int(x) for x in ref])
+                name = "selection.bib"
+            else:
+                return {"ok": False, "error": "Nothing to export."}
+            metas = board.metas(conn, ids)
+        text, keys = bibtex.export(metas)
+        if not keys:
+            return {"ok": False, "error": "No papers with details yet - they appear after a check."}
+        return {
+            "ok": True,
+            "path": self._write_export(name, text),
+            "count": len(keys),
+            "skipped": len(set(ids)) - len(keys),
+        }
+
+    def comparable_papers(self) -> list[JsonDict]:
+        """Papers that can go into the compare view: story id, title, year."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT story_id, title, year FROM paper_meta WHERE story_id IS NOT NULL"
+                " AND title != '' ORDER BY fetched_at DESC LIMIT 200"
+            ).fetchall()
+        return [{"story_id": r["story_id"], "title": r["title"], "year": r["year"]} for r in rows]
+
+    def compare_papers(self, story_ids: list[int]) -> JsonDict:
+        """2-4 paper cards side by side, from what is already stored (no AI call)."""
+        ids = list(dict.fromkeys(int(s) for s in story_ids))
+        if not 2 <= len(ids) <= 4:
+            return {"ok": False, "error": "Pick two to four papers."}
+        cards = [c for c in (self.paper_card(s) for s in ids) if c is not None]
+        with closing(self._connect()) as conn:
+            titles = {
+                int(r["story_id"]): r["title"]
+                for r in conn.execute(
+                    "SELECT story_id, title FROM paper_meta WHERE story_id IN "
+                    f"({','.join('?' * len(ids))})",
+                    ids,
+                )
+            }
+        out = [
+            {
+                "story_id": s,
+                "title": titles.get(s, ""),
+                "year": c["year"],
+                "venue": c["venue"],
+                "tldr": c["tldr"],
+                "citations": c["citations"],
+                "code_url": c["code_url"],
+                "fields": (c["card"] or {}).get("fields", {}),
+            }
+            for s, c in zip(ids, cards, strict=False)
+        ]
+        return {"ok": True, "papers": out}
+
+    def board(self, thread_id: int) -> JsonDict:
+        with closing(self._connect()) as conn:
+            view: JsonDict = thread_board.view(conn, int(thread_id))
+        return view
+
+    def _board_action(self, fn: Callable[[sqlite3.Connection], JsonDict]) -> JsonDict:
+        try:
+            with closing(self._connect()) as conn:
+                return {"ok": True, **fn(conn)}
+        except ThreadError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def add_claim(self, thread_id: int, text: str) -> JsonDict:
+        return self._board_action(lambda c: {"id": thread_board.add_claim(c, int(thread_id), text)})
+
+    def delete_claim(self, claim_id: int) -> JsonDict:
+        return self._board_action(lambda c: _done(board.delete_claim, c, int(claim_id)))
+
+    def assign_claim_paper(self, claim_id: int, arxiv_id: str, on: bool) -> JsonDict:
+        return self._board_action(
+            lambda c: _done(thread_board.assign, c, int(claim_id), arxiv_id, bool(on))
+        )
+
+    def export_board(self, thread_id: int) -> JsonDict:
+        """Write the board as Markdown plus a matching ``.bib``."""
+        with closing(self._connect()) as conn:
+            both = thread_board.export(conn, int(thread_id))
+        if both is None:
+            return {"ok": False, "error": "That thread no longer exists."}
+        markdown, bib = both
+        stem = f"related-work-{int(thread_id)}"
+        return {
+            "ok": True,
+            "path": self._write_export(f"{stem}.md", markdown),
+            "bib_path": self._write_export(f"{stem}.bib", bib),
+        }
+
     def scholar_status(self) -> JsonDict:
         """Paper details: how many papers are known and whether a Semantic Scholar key is set
         (never its value)."""
@@ -185,4 +301,9 @@ class PaperBridgeMixin(Bridge):
 
 def _deleted(service: ThreadService, thread_id: int) -> JsonDict:
     service.delete(thread_id)
+    return {}
+
+
+def _done(fn: Callable[..., None], *args: Any) -> JsonDict:
+    fn(*args)
     return {}

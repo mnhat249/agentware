@@ -16,6 +16,7 @@ MIGRATIONS: tuple[tuple[int, str], ...] = (
     (4, "0004_reader.sql"),
     (5, "0005_paper_cards.sql"),
     (6, "0006_paper_links.sql"),
+    (7, "0007_board.sql"),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 

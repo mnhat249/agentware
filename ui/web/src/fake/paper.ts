@@ -18,6 +18,58 @@ const sampleThread: ThreadView = {
 };
 
 export const paperFake: Omit<PaperApi, "activity"> = {
+  async export_bibtex() {
+    return { ok: true, path: "C:/Users/you/AppData/Local/Agentware/exports/saved.bib", count: 3, skipped: 0 };
+  },
+  async comparable_papers() {
+    return [
+      { story_id: 4, title: "Supercharging transformer residual connections", year: 2026 },
+      { story_id: 2, title: "The End of Robot Learning and the Last Research Agenda", year: 2026 },
+      { story_id: 3, title: "TrojanMaxxing: One-shotting VLM backdoors", year: 2025 },
+    ];
+  },
+  async compare_papers(ids) {
+    if (ids.length < 2 || ids.length > 4) return { ok: false, error: "Pick two to four papers.", papers: [] };
+    const q = (text: string) => ({ text, quote: "a passage copied from the abstract" });
+    return {
+      ok: true,
+      papers: ids.map((id, i) => ({
+        story_id: id,
+        title: ["Supercharging transformer residual connections", "The End of Robot Learning", "TrojanMaxxing"][i] ?? `Paper ${id}`,
+        year: 2026,
+        venue: i === 0 ? "NeurIPS" : null,
+        tldr: null,
+        citations: i === 0 ? 12 : null,
+        code_url: i === 0 ? "https://github.com/ada/gatedres" : null,
+        fields: {
+          problem: q("Very deep transformers are hard to train."),
+          method: i === 0 ? q("Adds a learned gate to each residual path.") : null,
+          results: null,
+        },
+      })),
+    };
+  },
+  async board() {
+    return {
+      claims: [
+        { id: 1, text: "Methods that penalise out-of-distribution actions", papers: [{ arxiv_id: "2611.00001", title: "Offline RL at scale", key: "lovelace2026offline" }] },
+        { id: 2, text: "Methods that scale the data", papers: [] },
+      ],
+      unplaced: [{ arxiv_id: "2611.00002", title: "Conservative Q-learning revisited", key: "kim2025conservative" }],
+    };
+  },
+  async add_claim() {
+    return { ok: true };
+  },
+  async delete_claim() {
+    return { ok: true };
+  },
+  async assign_claim_paper() {
+    return { ok: true };
+  },
+  async export_board() {
+    return { ok: true, path: "C:/exports/related-work-1.md", bib_path: "C:/exports/related-work-1.bib" };
+  },
   async threads() {
     return [{ id: 1, name: sampleThread.name, keywords: sampleThread.keywords, papers: 2, new: 1, total: 2 }];
   },
