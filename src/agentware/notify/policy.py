@@ -254,6 +254,28 @@ def _send_overflow(
     )
 
 
+def maybe_review_reminder(
+    conn: sqlite3.Connection,
+    settings: NotifySettings,
+    now: datetime,
+    sender: ToastSender,
+    trace: TraceSink,
+) -> bool:
+    """Spend one normal notification slot on a local, once-a-day review reminder."""
+    local_now = now.astimezone(_default_tz())
+    day = local_now.date().isoformat()
+    key = "reader.review_reminder_last_attempt"
+    with transaction(conn):
+        log = _load_sent_log(conn, now, trace)
+        if repo.get_setting(conn, key) == day or in_quiet_hours(settings, local_now):
+            return False
+        if not _remaining_budget(settings, log, now, local_now):
+            return False
+        repo.set_setting(conn, key, day)
+        repo.set_setting(conn, KEY_NOTIFY_SENT_LOG, json.dumps([to_iso(t) for t in [*log, now]]))
+    return not _deliver(sender, "Review is ready", "Review your takeaways and AI terms.", trace)
+
+
 def maybe_send(
     conn: sqlite3.Connection,
     stories: Sequence[DigestStory],

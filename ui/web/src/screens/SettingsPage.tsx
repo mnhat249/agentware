@@ -19,6 +19,8 @@ import {
 } from "primitives";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { LearnSettings } from "../settings/LearnSettings";
+import { ScholarSettings } from "../settings/ScholarSettings";
 import type { Settings, Term } from "../types";
 
 const FREQUENCY = [
@@ -155,12 +157,16 @@ export function SettingsPage({ onRunSetup, onActivity }: { onRunSetup: () => voi
         </div>
       </section>
 
+      <ScholarSettings />
+      <LearnSettings />
+
       <Accordion>
         <AccordionItem title="What leaves this computer">
           <TextList>
             <TextListItem>Requests to public news sources (RSS feeds, Hacker News, GitHub, arXiv, Hugging Face).</TextListItem>
             <TextListItem>Public news text to Google Gemini or Groq, only when summaries are on.</TextListItem>
             <TextListItem>Public article links to Keenable, only when its key is set.</TextListItem>
+            <TextListItem>A public CCFDDL calendar download for conference deadlines.</TextListItem>
           </TextList>
           <Text>Your reading history, saved stories, settings and keys stay on this computer.</Text>
         </AccordionItem>

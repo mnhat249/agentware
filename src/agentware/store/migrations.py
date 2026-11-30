@@ -12,6 +12,9 @@ from importlib import resources
 MIGRATIONS: tuple[tuple[int, str], ...] = (
     (1, "schema.sql"),
     (2, "0002_article_cache.sql"),
+    (3, "0003_paper.sql"),
+    (4, "0004_reader.sql"),
+    (5, "0005_reader_features.sql"),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 

@@ -8,12 +8,14 @@ import sqlite3
 import subprocess
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from agentware.app import monitor
 from agentware.app.service import AppService
 from agentware.models import Field, StoryLabel
 from agentware.safety.killswitch import KillSwitch
+from agentware.store import repo
 from agentware.ui.process import process_alive
 from agentware.ui.reader import TOPIC_NAMES, ReaderBridge
 from tests.app.conftest import NOW, add_story, clock, write_status
@@ -126,6 +128,40 @@ def test_add_feed_by_url_only(db: sqlite3.Connection) -> None:
     first = r.add_feed("https://www.example.org/feed.xml")
     assert first == {"ok": True, "source_id": "rss:custom:example-org", "name": "example.org"}
     assert r.add_feed("ftp://nope")["ok"] is False
+
+
+def test_activity_lists_new_articles_per_source(db: sqlite3.Connection, tmp_path: Path) -> None:
+    keep = add_story(db, 1, summary="Intro", source="hn")
+    gone = add_story(db, 2, source="hn")
+    many = [add_story(db, n, source="gh") for n in range(10, 23)]  # 13 stories from one source
+    db.execute("DELETE FROM stories WHERE id = ?", (gone,))
+    db.commit()
+    new = lambda sid, src, title: {  # noqa: E731
+        "event": "decision", "step": "pipeline", "decision": "new_story",
+        "source": src, "story": sid, "title": title,
+    }  # fmt: skip
+    events = [
+        {"event": "decision", "step": "collect", "decision": "source_ok", "source": "hn", "items": 30},
+        {"event": "decision", "step": "collect", "decision": "source_ok", "source": "gh", "items": 50},
+        {"event": "decision", "step": "collect", "decision": "source_ok", "source": "quiet", "items": 4},
+        new(keep, "hn", "Story 1 <b>title</b>"),
+        new(gone, "hn", "Deleted"),
+        *[new(sid, "gh", "x") for sid in many],
+    ]  # fmt: skip
+    trace = tmp_path / "r_1.jsonl"
+    lines = [json.dumps({"ts": "x", "run_id": "r_1", **e}) for e in events]
+    trace.write_text("\n".join(lines), encoding="utf-8")
+    repo.start_run(db, "r_1", started_at=NOW, trace_file=str(trace))
+    write_status("idle", run_id="r_1")
+    out = reader().activity()
+    assert "log" not in out
+    by_source = {u["source_id"]: u for u in out["updates"]}
+    assert out["updates"][0]["source_id"] == "gh"  # most new first
+    assert by_source["gh"]["fetched"] == 50 and len(by_source["gh"]["new"]) == 10
+    assert by_source["gh"]["more"] == 3
+    assert by_source["hn"]["new"] == [{"id": keep, "title": "English title 1"}]
+    assert by_source["quiet"]["new"] == [] and by_source["quiet"]["fetched"] == 4
+    json.dumps(out)
 
 
 def test_activity_and_term_are_json(db: sqlite3.Connection) -> None:

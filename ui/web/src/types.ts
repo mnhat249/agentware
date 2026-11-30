@@ -1,4 +1,6 @@
 // Shapes returned by the Python bridge (src/agentware/ui/bridge.py → agentware.app).
+import type { LearnApi, Vote } from "./types/learn";
+import type { PaperApi } from "./types/paper";
 
 export type ReadFilter = "all" | "unread" | "saved";
 
@@ -193,6 +195,10 @@ export interface ReaderStatus {
 
 export interface ReaderCard extends StoryCard {
   topic: string | null;
+  profile_id?: number;
+  feedback?: Vote;
+  why?: string | null;
+  important?: string | null;
 }
 
 export interface Briefing {
@@ -201,6 +207,9 @@ export interface Briefing {
   top: ReaderCard[];
   stories: ReaderCard[];
   topic_names: Record<string, string>;
+  profile_id: number;
+  important: { id: number; title: string }[];
+  catch_up: { since: string; cursor: string; stories: { id: number; title: string; important: boolean }[] } | null;
 }
 
 export interface FollowTopic {
@@ -215,22 +224,6 @@ export interface SetupState {
   topics: FollowTopic[];
   interval_min: number;
   notify: boolean;
-}
-
-export interface ActivityView {
-  status: ReaderStatus;
-  now: {
-    items: number;
-    sources_total?: number;
-    sources_ok?: number;
-    sources_failed?: string[];
-    merged?: number;
-    dropped?: number;
-    new_stories?: number;
-    finished?: boolean;
-  };
-  log: string[];
-  history: { started_at: string; result: string; new_stories: number; problems: number }[];
 }
 
 export interface TermMeaning {
@@ -248,8 +241,7 @@ export interface ReaderApi {
   check_now(): Promise<{ check: string; agent_started: boolean }>;
   stop_agent(): Promise<ReaderStatus>;
   start_agent_again(): Promise<ReaderStatus>;
-  activity(): Promise<ActivityView>;
-  briefing(topic: string | null): Promise<Briefing>;
+  briefing(topic: string | null, profile?: number): Promise<Briefing>;
   saved(): Promise<ReaderCard[]>;
   term(id: number): Promise<TermMeaning | null>;
   followed_topics(): Promise<{ topics: FollowTopic[]; own: Topic[] }>;
@@ -260,7 +252,7 @@ export interface ReaderApi {
   summaries(): Promise<"on" | "off">;
 }
 
-export interface Api extends ReaderApi {
+export interface Api extends ReaderApi, PaperApi, LearnApi {
   app_state(): Promise<AppState>;
   filter_options(): Promise<FilterOptions>;
   list_stories(filt: StoryFilter | null, page: number): Promise<StoryPage>;
@@ -295,3 +287,6 @@ export interface Api extends ReaderApi {
   onboarding(): Promise<{ done: boolean; keys: Record<string, boolean> }>;
   finish_onboarding(startRun: boolean): Promise<Result & { run: string | null; started?: boolean }>;
 }
+
+export * from "./types/paper";
+export * from "./types/learn";

@@ -20,6 +20,8 @@ dependencies = [
     "trafilatura>=1.12",   # S04 local article-text fallback
     "tzdata>=2024.1",      # S04 Gemini quota day is Pacific time; Windows has no tz database
     "keyring>=25",         # S08 Windows Credential Manager
+    "scikit-learn>=1.5,<2",
+    "icalendar>=6,<8",
 ]
 
 [project.optional-dependencies]
@@ -62,6 +64,10 @@ mypy_path = "src"
 
 [[tool.mypy.overrides]]
 module = ["feedparser", "feedparser.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["sklearn", "sklearn.*", "icalendar", "icalendar.*", "webview", "webview.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

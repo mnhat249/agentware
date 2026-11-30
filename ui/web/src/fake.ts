@@ -1,5 +1,7 @@
 // Sample data for `npm run dev` in a browser and for screenshot tests. The titles are real
 // stories from a run on 2026-11-30 (docs/ui/FIGMA_PLAN.md); counts are illustrative.
+import { bindReaderFake, fakePreferences, learnFake } from "./fake/learn";
+import { paperFake } from "./fake/paper";
 import type {
   Api,
   AppState,
@@ -122,6 +124,7 @@ const stories: StoryCard[] = [
 ];
 
 let filter: StoryFilter = { read: "all", source: null, topic: null, field: null };
+bindReaderFake(stories);
 let killed = false;
 let tick = 0;
 
@@ -201,6 +204,8 @@ const detail = (c: StoryCard): StoryDetail => ({
 });
 
 export const fakeApi: Api = {
+  ...paperFake,
+  ...learnFake,
   async app_state() {
     return appState();
   },
@@ -241,7 +246,8 @@ export const fakeApi: Api = {
   async toggle_saved(id) {
     const c = stories.find((s) => s.id === id);
     if (!c) return false;
-    c.saved = !c.saved;
+    if (c.saved) await learnFake.remove_queue_item(id);
+    else await learnFake.set_queue_item(id, "week", "");
     return c.saved;
   },
   async open_link() {
@@ -395,7 +401,6 @@ export const fakeApi: Api = {
     return readerStatus();
   },
   async activity() {
-    const p = progress();
     const s = readerStatus();
     return {
       status: s,
@@ -409,21 +414,31 @@ export const fakeApi: Api = {
         new_stories: checkTicks > 2 ? 12 : 0,
         finished: s.state !== "checking",
       },
-      log: p.log,
+      updates: [
+        { source_id: "arxiv", source: "arXiv", state: "ok", fetched: 100, new: [{ id: stories[0].id, title: stories[0].title }, { id: stories[1].id, title: stories[1].title }, { id: stories[2].id, title: stories[2].title }], more: 0 },
+        { source_id: "hackernews", source: "Hacker News", state: "ok", fetched: 30, new: [{ id: stories[3].id, title: stories[3].title }], more: 0 },
+        { source_id: "rss:deepmind", source: "Google DeepMind", state: s.state === "checking" ? "running" : "ok", fetched: 12, new: [], more: 0 },
+        { source_id: "rss:custom:old", source: "My old feed", state: "error", fetched: 0, new: [], more: 0 },
+      ],
       history: [
         { started_at: "2026-11-30T08:00:00+00:00", result: "ok", new_stories: 12, problems: 1 },
         { started_at: "2026-11-30T07:00:00+00:00", result: "killed", new_stories: 0, problems: 0 },
       ],
     };
   },
-  async briefing(topic) {
+  async briefing(topic, profile) {
     const pick = stories.filter((s) =>
       topic ? s.fields.includes(topic) : !s.fields.length || s.fields.some((f) => !topicsOff.has(f)),
     );
     const top = pick.filter((s) => s.age_hours < 24).slice(0, 3);
     const rest = pick.filter((s) => !top.includes(s));
-    const card = (s: StoryCard) => ({ ...s, topic: s.fields[0] ? TOPIC_NAMES[s.fields[0]] ?? s.fields[0] : null });
-    return { status: readerStatus(), summaries: "on", top: top.map(card), stories: rest.map(card), topic_names: TOPIC_NAMES };
+    const card = (s: StoryCard) => {
+      const pref = fakePreferences(s.id, profile);
+      return { ...s, topic: s.fields[0] ? TOPIC_NAMES[s.fields[0]] ?? s.fields[0] : null,
+        profile_id: pref.profile_id, feedback: pref.vote, why: pref.why };
+    };
+    return { status: readerStatus(), summaries: "on", top: top.map(card), stories: rest.map(card),
+      topic_names: TOPIC_NAMES, profile_id: fakePreferences(0, profile).profile_id, important: [], catch_up: null };
   },
   async saved() {
     return stories.filter((s) => s.saved).map((s) => ({ ...s, topic: s.fields[0] ? TOPIC_NAMES[s.fields[0]] ?? null : null }));

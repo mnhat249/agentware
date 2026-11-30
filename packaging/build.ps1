@@ -21,11 +21,11 @@ if (-not (Test-Path -LiteralPath $Py)) {
     }
 }
 if ($HaveUv) {
-    & uv pip install --python $Py -e ".[build,windows]"
+    & uv pip install --python $Py -e ".[build,windows,ui]"
 } else {
     & $Py -m ensurepip --upgrade
     Check "ensurepip"
-    & $Py -m pip install -e ".[build,windows]"
+    & $Py -m pip install -e ".[build,windows,ui]"
 }
 Check "dependency install"
 

@@ -19,7 +19,7 @@ function when(iso: string): string {
   return new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 }
 
-export function Activity() {
+export function Activity({ onOpen }: { onOpen: (id: number) => void }) {
   const [view, setView] = useState<ActivityView | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -49,6 +49,8 @@ export function Activity() {
   const s = view.status;
   const checking = s.state === "checking";
   const n = view.now;
+  const fresh = view.updates.filter((u) => u.new.length + u.more > 0);
+  const quiet = view.updates.filter((u) => u.new.length + u.more === 0 && u.state !== "error" && u.state !== "skipped");
 
   return (
     <div className="today">
@@ -107,16 +109,35 @@ export function Activity() {
 
       <section className="story-list">
         <TextSmallStrong elementType="h2" className="section-label">
-          What it did
+          What came in
         </TextSmallStrong>
-        <div className="monitor-log" role="log" aria-live="polite">
-          {view.log.length === 0 && <TextSmall className="muted">Nothing yet.</TextSmall>}
-          {view.log.map((line, i) => (
-            <TextSmall key={i} elementType="p">
-              {line}
+        {fresh.length === 0 && (
+          <TextSmall className="muted">{checking ? "Checking your sources…" : "Nothing new in this check."}</TextSmall>
+        )}
+        {fresh.map((u) => (
+          <div key={u.source_id} className="detail-section">
+            <TextSmall elementType="p">
+              <strong>{u.source}</strong> · {u.new.length + u.more} new
             </TextSmall>
-          ))}
-        </div>
+            <ul className="history">
+              {u.new.map((a) => (
+                <li key={a.id}>
+                  <button className="story-card-open" onClick={() => onOpen(a.id)}>
+                    <TextSmall>{a.title}</TextSmall>
+                  </button>
+                </li>
+              ))}
+              {u.more > 0 && <li className="muted">and {u.more} more</li>}
+            </ul>
+          </div>
+        ))}
+        {quiet.length > 0 && (
+          <TextSmall className="muted" elementType="p">
+            {checking ? "Still checking: " : "Also checked: "}
+            {quiet.map((u) => (u.state === "running" ? `${u.source} (checking…)` : `${u.source} (${u.fetched} posts)`)).join(", ")}
+            {checking ? "" : " — nothing new"}
+          </TextSmall>
+        )}
       </section>
 
       <section className="story-list">

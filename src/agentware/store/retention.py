@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from agentware.store import repo
+from agentware.store.db import transaction
 from agentware.timeutil import to_iso
 
 
@@ -42,17 +43,20 @@ class CleanupResult:
 
 def cleanup(conn: sqlite3.Connection, *, now: datetime, retention_days: int) -> CleanupResult:
     cutoff = now - timedelta(days=retention_days)
-    story_ids = repo.expired_story_ids(conn, cutoff=cutoff)
-    added = 0
-    for story_id in story_ids:
-        for item in repo.list_story_items(conn, story_id):
-            for fingerprint in item_fingerprints(item.entity_key, item.canonical_url or item.url):
-                if not repo.is_tombstoned(conn, fingerprint):
-                    repo.add_tombstone(conn, fingerprint, at=now)
-                    added += 1
-    items = repo.delete_stories(conn, story_ids)
-    items += repo.delete_orphan_raw_items(conn, cutoff=cutoff)
-    repo.prune_star_snapshots(conn, cutoff=now - timedelta(days=14))
+    with transaction(conn):
+        story_ids = repo.expired_story_ids(conn, cutoff=cutoff)
+        added = 0
+        for story_id in story_ids:
+            for item in repo.list_story_items(conn, story_id):
+                for fingerprint in item_fingerprints(
+                    item.entity_key, item.canonical_url or item.url
+                ):
+                    if not repo.is_tombstoned(conn, fingerprint):
+                        repo.add_tombstone(conn, fingerprint, at=now)
+                        added += 1
+        items = repo.delete_stories(conn, story_ids)
+        items += repo.delete_orphan_raw_items(conn, cutoff=cutoff)
+        repo.prune_star_snapshots(conn, cutoff=now - timedelta(days=14))
     return CleanupResult(
         stories_deleted=len(story_ids), items_deleted=items, tombstones_added=added
     )

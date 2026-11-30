@@ -162,3 +162,10 @@ def test_get_to_any_feed_still_works(killswitch: KillSwitch, fake_trace: FakeTra
     gw = _gateway(rec, killswitch, fake_trace)
     result = gw.get("https://some-blog.example/feed.xml", source="rss:blog")
     assert isinstance(result, HttpResponse) and result.text == "<rss/>"
+
+
+def test_semantic_scholar_post_allowed_but_other_hosts_still_not() -> None:
+    from agentware.safety.egress import denial_reason
+
+    assert denial_reason("POST", "https://api.semanticscholar.org/graph/v1/paper/batch") is None
+    assert denial_reason("POST", "https://api.openalex.org/works") is not None

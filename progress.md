@@ -19,6 +19,7 @@
 | README / AGENT.md / SAFETY.md | ✅ written in S08 part 1 | README quick start, AGENT.md, SAFETY.md, `.env.example` (on `dev`) |
 | S07 UI build (pywebview + SDS React) | ✅ built, waiting for your review | `agentware ui`; 9 screens incl. Onboarding, compact + large, light + dark; Playwright + axe 20/20; Code Connect blocked by the Figma plan (map in `docs/ui/DESIGN.md`) |
 | S08 part 1: keyring keys (`agentware keys`), PyInstaller exe + smoke, README / AGENT.md / SAFETY.md / `.env.example` | ✅ merged into `dev` | tray / toast buttons / autostart (S08 T01–T02) wait for the S06 toolkit; README setup not timed on a clean account (🧑) |
+| Depth Plan Track 2 — Reader & memory | ✅ integrated into `dev` | Feedback, profiles, importance, queue, review, ideas and conference deadlines |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
 
@@ -34,6 +35,21 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — Integrate Track 2 into dev
+- **Models/agents:** Codex.
+- **Done:** Merged `track/reader` at `25d00b8` into `dev` at `080e43e`. The merge also includes Activity A1 and the shared Wave 0 commits.
+- **Files changed:** Resolved the `progress.md` conflict by keeping both branches' entries. Source, tests and compiled UI match the reader branch.
+- **Tests run:** Ruff, mypy and web typecheck passed. Pytest ran serially with 843 passed and 2 skipped. Playwright finished with 22 passed. A SQLite v2-to-v5 upgrade preserved reading and save timestamps and backfilled the queue. The kill-switch timing test exceeded its limit during a parallel run and passed on its own and in the serial suite.
+- **Open issues:** Coordinate migration numbering before integrating further Track 1 work.
+
+### 2026-11-30 — Implement all seven Track 2 reader tasks
+- **Models/agents:** Codex, direct implementation.
+- **Done:** Used Wave 0 commit `9117933`. Implemented profile-scoped feedback, local TF-IDF ranking, arXiv seeds and rating sessions, importance and catch-up, a three-bucket reading queue, takeaways and spaced review, weekly reflections, linked ideas with repeatable Obsidian export, and the CCFDDL calendar with iCalendar export.
+- **Files changed:** Python app, store, reader bridge and export modules. React reader screens, built assets and tests. Windows packaging, README and safety documentation.
+- **Tests run:** Ruff lint and format, mypy, and web typecheck passed. Pytest: 843 passed, 2 skipped. Playwright: 22 passed with axe checks. A hidden WebView2 window used the real Python bridge to vote, save a story, build a briefing and export an idea. The Windows executable passed the offline CLI smoke suite. Five local training runs on 400 synthetic documents took 0.57–0.72 seconds each.
+- **Open issues:** The branches have overlapping migration numbers. Coordinate numbering before combining Track 1 and Track 2. The interactive OS picker was not part of the automated WebView2 test.
+- **Next:** Integrate the local branch when approved.
+
 ### 2026-11-30 — Per-person plan files for the two tracks
 - **Models/agents:** Sonnet 5.5 (main session)
 - **Done:** `docs/depth/` with `WAVE-0-shared.md`, `TRACK-1-paper.md` (user) and `TRACK-2-reader.md` (teammate), each with its own tasks, owned files, features and definition of done; generated from `docs/DEPTH-PLAN.md` §3–§5 and §10.
@@ -41,6 +57,21 @@
 - **Tests run:** none (docs only).
 - **Open issues:** the three files are copies of plan sections; if the plan changes, update both.
 - **Next:** do Wave 0 together, then branch.
+
+### 2026-11-30 — DEPTH-PLAN Wave 0: shared seams (done by Track 1)
+- **Models/agents:** Sonnet (direct)
+- **Done:** migrations `0003_paper.sql` (Track 1) and `0004_reader.sql` (Track 2) registered; `api.semanticscholar.org` added to the POST allowlist (SAFETY.md updated; OpenAlex/HF/arXiv/deadline list are GET-only so need no entry); `ui/reader_paper.py` (holds Activity) and `ui/reader_learn.py` mixins; TS `types/paper.ts`, `types/learn.ts`, `fake/paper.ts`, `fake/learn.ts`, `Api = ReaderApi & PaperApi & LearnApi`; empty slots `PaperCard`, `StoryActions`, `WhyLine`, `ScholarSettings`, `LearnSettings` rendered in Story/Settings; empty screens `Threads`, `Review` routed but **not in the nav** (an empty page would be visible to users; add the nav entry when the screen has content).
+- **Tests:** ruff, mypy clean; pytest 832 passed / 2 skipped; `npm run typecheck` OK; Playwright 16/16.
+- **Open:** teammate must rebase on this commit before starting Track 2. Not pushed.
+- **Next:** Track 1 task 2, the `scholar/` layer.
+
+### 2026-11-30 — DEPTH-PLAN Track 1, part 1: A1 Activity "What came in"
+- **Models/agents:** Sonnet (direct, no orchestrate workflow, as asked)
+- **Done:** Activity page now lists, per source, the new stories of the current/last check (titles open the story) plus an "Also checked … nothing new" line; the log lines are gone from the Activity payload (they stay in `run_progress` and the trace). Not done: Wave 0 seams (§10.1, a joint step with the teammate) and Track 1 tasks 2-5.
+- **Files:** `src/agentware/app/monitor.py` (`NewArticle`, `RunProgress.updates`), `src/agentware/ui/reader.py` (`activity()` + `_updates`), `ui/web/src/{types.ts,fake.ts,App.tsx,screens/Activity.tsx}`, `tests/app/test_monitor.py`, `tests/ui/test_reader.py`.
+- **Tests:** ruff check/format clean, mypy clean, pytest 830 passed / 2 skipped.
+- **Also run:** `npm run typecheck` OK, `npm run build` (static bundle rebuilt), Playwright 16/16 incl. new "What came in" asserts; activity screenshots refreshed.
+- **Next:** Wave 0 seams with the teammate, then the `scholar/` layer.
 
 ### 2026-11-30 — Split the depth plan into two independent tracks
 - **Models/agents:** Opus 5.5 (main session)

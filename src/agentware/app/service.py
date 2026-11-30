@@ -17,7 +17,7 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -26,13 +26,17 @@ from pydantic import ValidationError
 from agentware import keys, paths
 from agentware.agent.contracts import KEY_PAUSED, KEY_RUN_NOW, status_file
 from agentware.agent.status import read_status
+from agentware.app.profiles import profile_id
 from agentware.config import Settings, load_settings, save_settings
 from agentware.glossary.search import find_terms_in_text
+from agentware.learn import queue
+from agentware.learn.state import event, local_day
 from agentware.models import Field, SummaryStatus
+from agentware.notify.policy import _default_tz
 from agentware.safety.killswitch import KillSwitch
-from agentware.store import connect, repo
+from agentware.store import connect, repo, transaction
 from agentware.summarize.budget import day_key
-from agentware.timeutil import utcnow
+from agentware.timeutil import to_iso, utcnow
 from agentware.topics import CustomTopics
 
 PAGE_SIZE = 6
@@ -268,8 +272,18 @@ class AppService:
         return self.get_story(story_id) if detail is not None else None
 
     def mark_read(self, story_id: int) -> None:
-        with closing(self._connect()) as conn:
-            repo.mark_read(conn, story_id, at=self._clock())
+        with closing(self._connect()) as conn, transaction(conn):
+            now = self._clock()
+            repo.mark_read(conn, story_id, at=now)
+            day_start = to_iso(datetime.combine(local_day(now), time.min, _default_tz()))
+            pid = profile_id(conn)
+            seen = conn.execute(
+                "SELECT 1 FROM reader_events WHERE kind='read' AND story_id=? "
+                "AND profile_id=? AND at>=? LIMIT 1",
+                (story_id, pid, day_start),
+            ).fetchone()
+            if not seen:
+                event(conn, pid, story_id, "read", now)
 
     def mark_unread(self, story_id: int) -> None:
         with closing(self._connect()) as conn:
@@ -277,7 +291,7 @@ class AppService:
 
     def toggle_saved(self, story_id: int) -> bool:
         with closing(self._connect()) as conn:
-            return repo.toggle_saved(conn, story_id, at=self._clock())
+            return queue.toggle(conn, story_id, self._clock())
 
     # --- agent control ----------------------------------------------------------------
 
