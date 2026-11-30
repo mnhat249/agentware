@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -19,13 +20,17 @@ from agentware.agent import (
     DigestStory,
     NewTerm,
     NotifyResult,
+    RunContext,
     StatusSnapshot,
     SummaryOutcome,
     digest_dir,
     status_file,
 )
 from agentware.config import DigestSettings, Settings, load_settings, save_settings
-from agentware.models import Field
+from agentware.models import Field, StoryLabel
+from agentware.safety.killswitch import KillSwitch
+from agentware.tools.http import HttpGateway
+from tests.conftest import FakeTrace
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 
@@ -70,6 +75,20 @@ def test_status_snapshot_usage_default_not_shared() -> None:
     b = StatusSnapshot(pid=2, state="idle", updated_at=NOW)
     a.usage["x"] = 1
     assert b.usage == {}
+
+
+@pytest.mark.parametrize("field_name", ["updated_at", "next_run_at"])
+def test_status_snapshot_rejects_naive_datetimes(field_name: str) -> None:
+    data: dict[str, object] = {"pid": 1, "state": "idle", "updated_at": NOW}
+    data[field_name] = datetime(2026, 11, 30, 12, 0)  # naive
+    with pytest.raises(ValueError):
+        StatusSnapshot.model_validate(data)
+
+
+def test_status_snapshot_rejects_naive_iso_string() -> None:
+    raw = '{"pid": 1, "state": "idle", "updated_at": "2026-11-30T12:00:00"}'
+    with pytest.raises(ValueError):
+        StatusSnapshot.model_validate_json(raw)
 
 
 def test_status_snapshot_rejects_unknown_state() -> None:
@@ -132,7 +151,7 @@ def test_digest_types_are_frozen() -> None:
         intro=None,
         whats_new=None,
         what_for=None,
-        label="hot",
+        label=StoryLabel.HOT,
         fields=(Field.NLP, Field.AGENTS),
         sources=(DigestSource("Hacker News", "https://news.ycombinator.com/item?id=1"),),
         pending_reason="summaries unavailable",
@@ -141,6 +160,7 @@ def test_digest_types_are_frozen() -> None:
         run_id="r1", generated_at=NOW, stories=(story,), new_terms=(term,), group_by_field=False
     )
     assert inp.stories[0].sources[0].name == "Hacker News"
+    assert story.label is StoryLabel.HOT and story.label == "hot"
     with pytest.raises(dataclasses.FrozenInstanceError):
         story.title = "other"  # type: ignore[misc]
 
@@ -168,6 +188,38 @@ def test_paths_honour_agentware_home(isolated_home: Path) -> None:
     assert target == isolated_home / "digests"
     assert target.is_dir()
     assert digest_dir() == target  # idempotent
+
+
+def test_paths_accept_explicit_data_dir(tmp_path: Path, isolated_home: Path) -> None:
+    explicit = tmp_path / "explicit"
+    assert status_file(explicit) == explicit / "status.json"
+    assert digest_dir(explicit) == explicit / "digests"
+    assert (explicit / "digests").is_dir()
+    assert not (isolated_home / "digests").exists()
+
+
+def test_run_context_with_fakes_is_frozen(
+    tmp_path: Path, fake_trace: FakeTrace, conn: sqlite3.Connection
+) -> None:
+    ks = KillSwitch(stop_file=tmp_path / "STOP")
+    with HttpGateway(killswitch=ks, trace=fake_trace) as http:
+        ctx = RunContext(
+            run_id="r1",
+            trigger="manual",
+            now=NOW,
+            conn=conn,
+            trace=fake_trace,
+            killswitch=ks,
+            http=http,
+            settings=Settings(),
+            data_dir=tmp_path,
+        )
+        assert ctx.dry_run is False
+        assert ctx.now.tzinfo is not None
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            ctx.dry_run = True  # type: ignore[misc]
+        dry = dataclasses.replace(ctx, dry_run=True)
+        assert dry.dry_run is True and dry.http is http
 
 
 def test_paths_follow_env_change(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

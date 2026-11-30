@@ -12,12 +12,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 from pydantic import Field as PydanticField
 
 from agentware import paths
 from agentware.config import NotifySettings, Settings
-from agentware.models import Field
+from agentware.models import Field, StoryLabel
 from agentware.safety.killswitch import KillSwitch
 from agentware.tools.http import HttpGateway
 from agentware.trace.writer import TraceSink
@@ -35,7 +35,11 @@ DIGEST_DIR_NAME = "digests"
 
 @dataclass(frozen=True)
 class RunContext:
-    """Everything one run's steps share. One HttpGateway per run."""
+    """Everything one run's steps share. One HttpGateway per run.
+
+    ``now`` is the run's start time and is always UTC-aware.
+    ``dry_run`` means steps must not write user-visible output (digest files, toasts).
+    """
 
     run_id: str
     trigger: str
@@ -46,6 +50,7 @@ class RunContext:
     http: HttpGateway
     settings: Settings
     data_dir: Path
+    dry_run: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,7 +95,7 @@ class DigestStory:
     intro: str | None
     whats_new: str | None
     what_for: str | None
-    label: str
+    label: StoryLabel
     fields: tuple[Field, ...]
     sources: tuple[DigestSource, ...]
     pending_reason: str | None
@@ -126,6 +131,12 @@ class ToastSender(Protocol):
 
 
 class Notifier(Protocol):
+    """Decides which stories get a toast and sends them.
+
+    Implementations must accept any ``Sequence[DigestStory]`` (a tuple from
+    ``DigestInput.stories`` or a list), not only a list.
+    """
+
     def __call__(
         self,
         conn: sqlite3.Connection,
@@ -155,8 +166,8 @@ class StatusSnapshot(BaseModel):
     llm_calls: int = 0
     usage: dict[str, int] = PydanticField(default_factory=dict)
     last_error: str | None = None
-    next_run_at: datetime | None = None
-    updated_at: datetime
+    next_run_at: AwareDatetime | None = None
+    updated_at: AwareDatetime
 
     def is_stale(self, now: datetime, max_age_s: float = 120) -> bool:
         """A running status not updated for ``max_age_s`` seconds means the writer died."""
@@ -165,13 +176,19 @@ class StatusSnapshot(BaseModel):
         return now - self.updated_at > timedelta(seconds=max_age_s)
 
 
-def status_file() -> Path:
-    """``<data dir>/status.json`` (the file may not exist yet)."""
-    return paths.data_dir() / STATUS_FILE_NAME
+def status_file(data_dir: Path | None = None) -> Path:
+    """``<data dir>/status.json`` (the file may not exist yet).
+
+    ``data_dir`` defaults to ``paths.data_dir()``.
+    """
+    return (data_dir or paths.data_dir()) / STATUS_FILE_NAME
 
 
-def digest_dir() -> Path:
-    """``<data dir>/digests``, created on first use."""
-    target = paths.data_dir() / DIGEST_DIR_NAME
+def digest_dir(data_dir: Path | None = None) -> Path:
+    """``<data dir>/digests``, created on first use.
+
+    ``data_dir`` defaults to ``paths.data_dir()``.
+    """
+    target = (data_dir or paths.data_dir()) / DIGEST_DIR_NAME
     target.mkdir(parents=True, exist_ok=True)
     return target
