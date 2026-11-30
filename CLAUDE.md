@@ -24,7 +24,8 @@ progress.md progress log — updated at the end of EVERY prompt (§9)
 One command, stack auto-detected: `node .claude/scripts/run-checks.js <lint|format|typecheck|test|all>`
 - Python (default): `ruff check src tests` · `ruff format src tests` · `mypy src` · `pytest -q`
 - Setup: `py -3.12 -m venv .venv` → `.venv\Scripts\python -m pip install -e ".[dev]"`.
-- Run the agent: `python -m agentware run --once` (single run; `--dry-run` makes no network calls) · `python -m agentware status` · `python -m agentware stop` / `resume` (kill switch).
+- Run the agent: `python -m agentware run --once` (single run; `--dry-run` makes no network calls; `--sources-only` collects and prints per-source counts; `--source <id>` limits to one source) · `python -m agentware status` · `python -m agentware stop` / `resume` (kill switch).
+- Sources live in `src/agentware/collectors/feeds.toml`; users add `[[custom_rss]]` in `%LOCALAPPDATA%\Agentware\feeds.toml`.
 - If the sandbox blocks `%TEMP%`, run pytest with `--basetemp <scratch dir>`.
 - If a tool is not installed or there is no code yet, the script prints `SKIP`; SKIP never counts as a pass.
 - **`.claude/` lives on this machine only and is never committed** (gitignored). A git worktree has no `.claude/`, so call the script by its absolute path in the main checkout (task prompts include it).

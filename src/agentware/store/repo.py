@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from agentware.models import (
@@ -170,8 +170,13 @@ def record_source_result(
     item_count: int = 0,
     error: str | None = None,
     paused_until: datetime | None = None,
+    note: str | None = None,
 ) -> SourceStatus:
-    """Record one fetch outcome. The circuit-breaker policy (when to pause) is the caller's."""
+    """Record one fetch outcome. The circuit-breaker policy (when to pause) is the caller's.
+
+    On success, ``note`` (e.g. "moved to <url>" or "stale") is kept in ``last_error`` so
+    status can show it; a success without a note clears it.
+    """
     if get_source_status(conn, source_id) is None:
         raise KeyError(f"unknown source: {source_id}")
     with transaction(conn):
@@ -179,10 +184,10 @@ def record_source_result(
             conn.execute(
                 """
                 UPDATE sources SET state = 'ok', fail_count = 0, paused_until = NULL,
-                    last_ok_at = ?, last_error = NULL, last_item_count = ?
+                    last_ok_at = ?, last_error = ?, last_item_count = ?
                 WHERE id = ?
                 """,
-                (_ts(at), item_count, source_id),
+                (_ts(at), note, item_count, source_id),
             )
         else:
             state = SourceState.PAUSED if paused_until is not None else SourceState.ERROR
@@ -513,6 +518,76 @@ def add_tombstone(conn: sqlite3.Connection, fingerprint: str, *, at: datetime) -
 def is_tombstoned(conn: sqlite3.Connection, fingerprint: str) -> bool:
     row = conn.execute("SELECT 1 FROM tombstones WHERE fingerprint = ?", (fingerprint,)).fetchone()
     return row is not None
+
+
+# --- star snapshots (GitHub / HF velocity) ------------------------------------------
+
+
+@dataclass(frozen=True)
+class StarVelocity:
+    """Stars gained between two snapshots, and how many hours apart they were."""
+
+    gained: float
+    span_hours: float
+
+
+def add_star_snapshot(
+    conn: sqlite3.Connection, entity_key: str, value: float, *, at: datetime
+) -> None:
+    with transaction(conn):
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO star_snapshots (entity_key, metric_value, taken_at)
+            VALUES (?, ?, ?)
+            """,
+            (entity_key, value, _ts(at)),
+        )
+
+
+def star_velocity(
+    conn: sqlite3.Connection,
+    entity_key: str,
+    *,
+    now: datetime,
+    window: timedelta = timedelta(hours=24),
+) -> StarVelocity | None:
+    """Stars gained over (about) ``window`` up to ``now``.
+
+    Compares the newest snapshot at or before ``now`` with the newest one at or before
+    ``now - window``; if there is none that old, with the oldest snapshot in the window.
+    Returns None (velocity unknown, not zero) with fewer than two snapshots.
+    """
+    latest = conn.execute(
+        """
+        SELECT metric_value, taken_at FROM star_snapshots
+        WHERE entity_key = ? AND taken_at <= ? ORDER BY taken_at DESC LIMIT 1
+        """,
+        (entity_key, _ts(now)),
+    ).fetchone()
+    if latest is None:
+        return None
+    reference = conn.execute(
+        """
+        SELECT metric_value, taken_at FROM star_snapshots
+        WHERE entity_key = ? AND taken_at <= ? ORDER BY taken_at DESC LIMIT 1
+        """,
+        (entity_key, _ts(now - window)),
+    ).fetchone()
+    if reference is None:
+        reference = conn.execute(
+            """
+            SELECT metric_value, taken_at FROM star_snapshots
+            WHERE entity_key = ? AND taken_at < ? ORDER BY taken_at ASC LIMIT 1
+            """,
+            (entity_key, latest["taken_at"]),
+        ).fetchone()
+    if reference is None:
+        return None
+    span = _req_dt(latest["taken_at"]) - _req_dt(reference["taken_at"])
+    return StarVelocity(
+        gained=float(latest["metric_value"]) - float(reference["metric_value"]),
+        span_hours=span.total_seconds() / 3600,
+    )
 
 
 # --- runs ---------------------------------------------------------------------------

@@ -1,0 +1,99 @@
+# Agentware sources. Every URL and handle lives here, so a moved feed is a config change.
+# Endpoints were live-tested on 2026-11-29 (docs/research_notes/.../news_sources.md).
+#
+# Add your own feeds in <data dir>/feeds.toml (default %LOCALAPPDATA%\Agentware\feeds.toml):
+#
+#   [[custom_rss]]
+#   id = "my-blog"
+#   name = "My favourite AI blog"
+#   url = "https://example.com/feed.xml"
+#   interval_min = 120   # optional
+#
+# Any entry here can be turned off with `enabled = false`.
+
+[defaults]
+interval_min = 60
+max_age_days = 7      # older entries are ignored on ingest (feeds keep months of history)
+stale_after_days = 30 # a feed whose newest entry is older than this is flagged "stale"
+
+[github_search]
+name = "GitHub: new AI repos"
+interval_min = 60
+topics = ["llm", "ai-agents", "machine-learning", "generative-ai"]
+keywords = ["large language model"]
+created_within_days = 7
+per_page = 50
+
+[[github_releases]]
+repo = "ollama/ollama"
+
+[[github_releases]]
+repo = "vllm-project/vllm"
+
+[[github_releases]]
+repo = "huggingface/transformers"
+
+[[github_releases]]
+repo = "openai/codex"
+
+[[github_releases]]
+repo = "anthropics/claude-code"
+
+[hf_papers]
+name = "Hugging Face: Daily Papers"
+interval_min = 60
+
+[hf_models]
+name = "Hugging Face: trending models"
+interval_min = 60
+limit = 30
+
+[hackernews]
+name = "Hacker News"
+interval_min = 30
+terms = ["LLM", "GPT", "Claude", "Gemini", "AI model", "open source model", "agent"]
+min_points = 20
+window_hours = 48
+hits_per_page = 50
+
+[[rss]]
+id = "openai"
+name = "OpenAI News"
+url = "https://openai.com/news/rss.xml"
+interval_min = 180 # ~870 KB and no ETag
+
+[[rss]]
+id = "deepmind"
+name = "Google DeepMind"
+url = "https://deepmind.google/blog/rss.xml"
+
+[[rss]]
+id = "google-ai"
+name = "Google AI (The Keyword)"
+url = "https://blog.google/innovation-and-ai/technology/ai/rss/"
+
+[[rss]]
+id = "google-research"
+name = "Google Research"
+url = "https://research.google/blog/rss/"
+
+[[rss]]
+id = "hf-blog"
+name = "Hugging Face Blog"
+url = "https://huggingface.co/blog/feed.xml"
+
+[[rss]]
+id = "mistral"
+name = "Mistral AI"
+url = "https://mistral.ai/news/rss"
+
+[[rss]]
+id = "ainews"
+name = "AINews (Latent Space)"
+url = "https://latent.space/feed"
+title_prefix = "[AINews]"
+
+[bluesky]
+interval_min = 30
+handles = ["simonwillison.net", "natolambert.bsky.social", "sungkim.bsky.social", "hf.co"]
+limit = 30

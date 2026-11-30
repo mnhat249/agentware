@@ -58,3 +58,8 @@ def stop_file() -> Path:
 
 def settings_file() -> Path:
     return data_dir() / "settings.toml"
+
+
+def user_feeds_file() -> Path:
+    """Optional ``[[custom_rss]]`` feeds the user adds."""
+    return data_dir() / "feeds.toml"

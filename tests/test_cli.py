@@ -84,6 +84,31 @@ def test_unreadable_settings_give_defaults_and_trace_warning(traces_path: Path) 
     assert warnings and "using defaults" in str(warnings[0]["message"])
 
 
+def test_sources_only_run_collects_through_registry(
+    monkeypatch: pytest.MonkeyPatch, traces_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agentware.collectors.base import SourceConfig
+    from tests.collectors.test_registry import FakeCollector
+
+    monkeypatch.setattr(
+        cli, "load_sources", lambda _f: [SourceConfig(id="fake:1", kind="fake", name="Fake")]
+    )
+    monkeypatch.setattr(cli, "default_collectors", lambda: {"fake": FakeCollector()})
+    assert cli.main(["run", "--once", "--sources-only"]) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "fake:1" in out and "1 items from 1 sources" in out
+    events = _only_trace(traces_path)
+    assert events[-1]["counts"]["items"] == 1
+    with closing(connect()) as db:
+        assert repo.get_source_status(db, "fake:1") is not None
+
+
+def test_unknown_source_id_fails_the_run(traces_path: Path) -> None:
+    assert cli.main(["run", "--once", "--source", "does-not-exist"]) == cli.EXIT_ERROR
+    errors = [e for e in _only_trace(traces_path) if e["event"] == "error"]
+    assert "unknown source id" in str(errors[0]["message"])
+
+
 def test_unwritable_traces_dir_falls_back(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("file in the way", encoding="utf-8")

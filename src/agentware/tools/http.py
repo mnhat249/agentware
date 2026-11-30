@@ -80,11 +80,20 @@ class HttpError(Exception):
 
 
 class HttpStatusError(HttpError):
-    def __init__(self, status: int, *, url: str, body: str = "") -> None:
+    def __init__(
+        self,
+        status: int,
+        *,
+        url: str,
+        body: str = "",
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         hint = " - feed moved?" if status in (404, 410) else ""
         super().__init__(f"HTTP {status}{hint}", url=url)
         self.status = status
         self.body = body
+        # Lower-cased response headers, e.g. GitHub's x-ratelimit-remaining / -reset.
+        self.headers: Mapping[str, str] = dict(headers or {})
 
 
 class RateLimitedError(HttpError):
@@ -318,14 +327,19 @@ class HttpGateway:
             if retry_after is not None:
                 retry_after = min(retry_after, self._max_retry_after_s)
             return _Attempt(
-                error=HttpStatusError(status, url=url, body=body),
+                error=HttpStatusError(
+                    status, url=url, body=body, headers={k.lower(): v for k, v in headers.items()}
+                ),
                 retry=True,
                 retry_after_s=retry_after,
                 status=status,
                 redirects=redirects,
             )
+        lowered = {k.lower(): v for k, v in headers.items()}
         return _Attempt(
-            error=HttpStatusError(status, url=url, body=body), status=status, redirects=redirects
+            error=HttpStatusError(status, url=url, body=body, headers=lowered),
+            status=status,
+            redirects=redirects,
         )
 
     def _read(self, url: str, resp: httpx.Response, redirects: list[Redirect]) -> HttpResponse:

@@ -1,0 +1,820 @@
+[
+ {
+  "paper": {
+   "id": "2611.34051",
+   "authors": [
+    {
+     "_id": "6b08edc151a3cf3678af3834",
+     "name": "Xichong Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af3835",
+     "name": "Xixuan Hao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af3836",
+     "name": "Zhichen Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af3837",
+     "name": "Le Zhou",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af3838",
+     "name": "Zeyu Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af3839",
+     "name": "Boyu Chen",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af383a",
+     "name": "Mingfei Lu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af383b",
+     "name": "Zehao Lin",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af383c",
+     "name": "Bo Tang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af383d",
+     "name": "Yonggang Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af383e",
+     "name": "Linyun Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af383f",
+     "name": "Feiyu Xiong",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af3840",
+     "name": "Jianlin Su",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edc151a3cf3678af3841",
+     "name": "Zhiyu Li",
+     "hidden": false
+    }
+   ],
+   "publishedAt": "2026-11-25T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-27T00:00:00.000Z",
+   "title": "Stable Gated DeltaNet-2: Understanding and Mitigating Recurrent State Instability",
+   "summary": "Linear attention offers an efficient solution for long-sequence modeling via linear complexity and fixed-size recurrent states. Gated DeltaNet-2 (GDN-2) introduces independent channel-wise control over erasure and writing, enhancing state-update expressiveness and in-context retrieval, yet it suffers from training failures during long-context training. We trace these failures to the asymmetry between reading and modification directions during erasure, which yields non-normal erase operators whose directional gains accumulate across tokens, triggering exponential state growth even without new writes. To resolve this, we propose , employing symmetric erasure to ensure non-expansive state propagation and decay-regulated residual writing to preserve writing flexibility. Theoretically, we establish an O(T) upper bound on recurrent state growth while retaining chunkwise parallel computation. Experiments on ~1.6B parameter models show that  achieves stable training alongside improved long-context retrieval. Compared to GDN-2, it boosts the 128K average RULER score by 6.80 points in the recurrent setting and average accuracy across nine downstream tasks by 0.62 points in the hybrid setting.",
+   "upvotes": 140,
+   "discussionId": "6b08edc151a3cf3678af3842",
+   "organization": {
+    "_id": "684d4f8e0bb9b6d7621cd53b",
+    "name": "MemTensor"
+   }
+  },
+  "publishedAt": "2026-11-24T19:00:00.000Z",
+  "title": "Stable Gated DeltaNet-2: Understanding and Mitigating Recurrent State Instability",
+  "summary": "Linear attention offers an efficient solution for long-sequence modeling via linear complexity and fixed-size recurrent states. Gated DeltaNet-2 (GDN-2) introduces independent channel-wise control over erasure and writing, enhancing state-update expressiveness and in-context retrieval, yet it suffers from training failures during long-context training. We trace these failures to the asymmetry between reading and modification directions during erasure, which yields non-normal erase operators whose directional gains accumulate across tokens, triggering exponential state growth even without new writes. To resolve this, we propose , employing symmetric erasure to ensure non-expansive state propagation and decay-regulated residual writing to preserve writing flexibility. Theoretically, we establish an O(T) upper bound on recurrent state growth while retaining chunkwise parallel computation. Experiments on ~1.6B parameter models show that  achieves stable training alongside improved long-context retrieval. Compared to GDN-2, it boosts the 128K average RULER score by 6.80 points in the recurrent setting and average accuracy across nine downstream tasks by 0.62 points in the hybrid setting.",
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.34051.png",
+  "numComments": 4,
+  "organization": {
+   "_id": "684d4f8e0bb9b6d7621cd53b",
+   "name": "MemTensor"
+  },
+  "isAuthorParticipating": false
+ },
+ {
+  "paper": {
+   "id": "2611.34232",
+   "authors": [
+    {
+     "_id": "6b08faa751a3cf3678af38b2",
+     "name": "Hui Shen",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38b3",
+     "name": "Yunta Hsieh",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38b4",
+     "name": "Jianing Ma",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38b5",
+     "name": "Zhuoran Yin",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38b6",
+     "name": "Zhuhan Bao",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-27T08:45:04.935Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38b7",
+     "name": "Ziyuan Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38b8",
+     "name": "Qi Han",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38b9",
+     "name": "Xiuqi Xu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38ba",
+     "name": "Xianbang Wang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38bb",
+     "name": "Wenhao Chai",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38bc",
+     "name": "Sihan Xu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38bd",
+     "name": "Chenyang Zhao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38be",
+     "name": "Yanheng Shang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38bf",
+     "name": "Dongfu Jiang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c0",
+     "name": "Rui Sun",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c1",
+     "name": "Xingzhi Li",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c2",
+     "name": "Chenqi Yin",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c3",
+     "name": "Zesen Zhao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c4",
+     "name": "Boyuan Zheng",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c5",
+     "name": "Jisen Li",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c6",
+     "name": "Xiaoxia Wu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c7",
+     "name": "Ruoyan Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c8",
+     "name": "Ruiyao Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38c9",
+     "name": "Jing Xiong",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38ca",
+     "name": "He Xiao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38cb",
+     "name": "Nan Zheng",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38cc",
+     "name": "Hangxiang Chen",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38cd",
+     "name": "Shengyang Tao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38ce",
+     "name": "Deyang Luorong",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38cf",
+     "name": "Yifeng Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d0",
+     "name": "Jingxuan Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d1",
+     "name": "Chaofan Tao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d2",
+     "name": "Yuren Wang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d3",
+     "name": "Jiaqi Mo",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d4",
+     "name": "Rui Hu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d5",
+     "name": "Xing Wei",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d6",
+     "name": "Xiaofeng Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d7",
+     "name": "Xin Xu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d8",
+     "name": "Han Wu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38d9",
+     "name": "Mengyao Wen",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38da",
+     "name": "Guobin Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38db",
+     "name": "Shatong Zhu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38dc",
+     "name": "Hei Ting Una Chan",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38dd",
+     "name": "Sicheng Chen",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38de",
+     "name": "Kai Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38df",
+     "name": "Mengkang Hu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e0",
+     "name": "Zhongwei Wan",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e1",
+     "name": "Xin Wang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e2",
+     "name": "Chuanyang Zheng",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e3",
+     "name": "Ziheng Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e4",
+     "name": "Hengyuan Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e5",
+     "name": "Zunhai Su",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-27T08:45:04.927Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e6",
+     "name": "Kanzhi Cheng",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e7",
+     "name": "Dehan Kong",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e8",
+     "name": "Yian Wang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38e9",
+     "name": "Hanrong Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38ea",
+     "name": "Jiawei Lu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38eb",
+     "name": "Yifan Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38ec",
+     "name": "Junnan Li",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38ed",
+     "name": "Changyi Yang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38ee",
+     "name": "Jintao Qu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38ef",
+     "name": "Wenyao Gao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f0",
+     "name": "Jiaxuan Luo",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f1",
+     "name": "Jiaxin Deng",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f2",
+     "name": "Yuhao Chen",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f3",
+     "name": "Xuesong Ye",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f4",
+     "name": "Jingwen Gu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f5",
+     "name": "Yichi Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f6",
+     "name": "Qun Lou",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f7",
+     "name": "Shen Yan",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f8",
+     "name": "Ben Athiwaratkun",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38f9",
+     "name": "Qiushi Sun",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38fa",
+     "name": "Mi Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38fb",
+     "name": "Ping Luo",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38fc",
+     "name": "Wenhu Chen",
+     "hidden": false
+    },
+    {
+     "_id": "6b08faa751a3cf3678af38fd",
+     "name": "Ngai Wong",
+     "hidden": false
+    }
+   ],
+   "publishedAt": "2026-11-25T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-27T00:00:00.000Z",
+   "title": "OS-Omni: Benchmarking Generalist Computer-Using Agents on Long-Horizon Workflows Across Platforms",
+   "summary": "Computer-using agents are increasingly expected to complete realistic user goals rather than isolated GUI actions. However, existing benchmarks typically isolate web, mobile, or desktop environments, leaving it unclear whether a single generalist agent can execute long-horizon workflows that span multiple operating systems and persistent application states. We introduce OS-Omni, a live cross-platform benchmark and execution environment for evaluating computer-using agents across Windows, Ubuntu, macOS, iOS, Android, and Web environments. OS-Omni is released in versioned waves of 300 tasks each; this paper focuses on the first release, v1, which contains 48 tasks per platform and 12 cross-platform workflows that pair a desktop with an Android phone. OS-Omni provides reproducible initialization, platform-specific adapters, trajectory logging, and executable final-state evaluators, and includes controlled service-backed applications for workflows involving account, cart, budget, calendar, message, and other persistent state. Human studies show that OS-Omni tasks require 67.54 interaction steps, substantially exceeding OSWorld references of 15.0 steps. On v1, the strongest evaluated agent, Claude Opus 5.5, reaches 68.5% average success, trailing the 77.3% human reference by 8.8 points; the gap is uneven across platforms, with frontier models exceeding humans on Linux but trailing them by more than 25 points on iOS and macOS. These results indicate that current agents remain far from platform-robust, long-horizon computer use, especially when success requires sustained state tracking and durable final-state changes.",
+   "upvotes": 117,
+   "discussionId": "6b08faa851a3cf3678af38fe",
+   "projectPage": "https://os-copilot.github.io/OS-Omni-Home/",
+   "githubRepo": "https://github.com/OS-Copilot/OS-Omni",
+   "githubRepoAddedBy": "user",
+   "ai_summary": "A live cross-platform benchmark evaluates computer-using agents on long-horizon workflows across Windows, Ubuntu, macOS, iOS, Android, and Web, showing that current agents remain far from platform-robust computer use and trail humans on iOS and macOS.",
+   "ai_keywords": [
+    "computer-using agents",
+    "generalist agent",
+    "long-horizon workflows",
+    "cross-platform benchmark",
+    "execution environment",
+    "platform-specific adapters",
+    "trajectory logging",
+    "executable final-state evaluators",
+    "service-backed applications",
+    "persistent state",
+    "frontier models",
+    "platform-robust",
+    "state tracking",
+    "durable final-state changes"
+   ],
+   "ai_summary_model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "githubStars": 114,
+   "organization": {
+    "_id": "6a579500cebc5776cd28be99",
+    "name": "touchstone-ai"
+   }
+  },
+  "publishedAt": "2026-11-24T19:00:00.000Z",
+  "title": "OS-Omni: Benchmarking Generalist Computer-Using Agents on Long-Horizon Workflows Across Platforms",
+  "summary": "Computer-using agents are increasingly expected to complete realistic user goals rather than isolated GUI actions. However, existing benchmarks typically isolate web, mobile, or desktop environments, leaving it unclear whether a single generalist agent can execute long-horizon workflows that span multiple operating systems and persistent application states. We introduce OS-Omni, a live cross-platform benchmark and execution environment for evaluating computer-using agents across Windows, Ubuntu, macOS, iOS, Android, and Web environments. OS-Omni is released in versioned waves of 300 tasks each; this paper focuses on the first release, v1, which contains 48 tasks per platform and 12 cross-platform workflows that pair a desktop with an Android phone. OS-Omni provides reproducible initialization, platform-specific adapters, trajectory logging, and executable final-state evaluators, and includes controlled service-backed applications for workflows involving account, cart, budget, calendar, message, and other persistent state. Human studies show that OS-Omni tasks require 67.54 interaction steps, substantially exceeding OSWorld references of 15.0 steps. On v1, the strongest evaluated agent, Claude Opus 5.5, reaches 68.5% average success, trailing the 77.3% human reference by 8.8 points; the gap is uneven across platforms, with frontier models exceeding humans on Linux but trailing them by more than 25 points on iOS and macOS. These results indicate that current agents remain far from platform-robust, long-horizon computer use, especially when success requires sustained state tracking and durable final-state changes.",
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.34232.png",
+  "numComments": 4,
+  "organization": {
+   "_id": "6a579500cebc5776cd28be99",
+   "name": "touchstone-ai"
+  },
+  "isAuthorParticipating": false
+ },
+ {
+  "paper": {
+   "id": "2611.34813",
+   "authors": [
+    {
+     "_id": "6b07c9c20a42b5746a881ac6",
+     "name": "Dezhi Luo",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-30T00:45:04.476Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881ac7",
+     "name": "Fengyuan Yu",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881ac8",
+     "name": "Haotian Zhang",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-29T16:45:04.546Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881ac9",
+     "name": "Zehong Zhao",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881aca",
+     "name": "Ran Ji",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881acb",
+     "name": "Siyuan An",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881acc",
+     "name": "Huayi Qin",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881acd",
+     "name": "Qingying Gao",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881ace",
+     "name": "Zhongang Cai",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881acf",
+     "name": "Lei Yang",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881ad0",
+     "name": "Ziqi Huang",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881ad1",
+     "name": "Ruisi Wang",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881ad2",
+     "name": "Maijunxian Wang",
+     "hidden": false
+    },
+    {
+     "_id": "6b07c9c20a42b5746a881ad3",
+     "name": "Hokin Deng",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-28T16:45:04.591Z",
+     "hidden": false
+    }
+   ],
+   "publishedAt": "2026-11-25T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-27T00:00:00.000Z",
+   "title": "Solve Vision with Code: Coding Agents Are Stronger Visual Reasoners Than Video Models",
+   "summary": "Video generation models are increasingly evaluated as visual reasoners: given a first frame and a natural-language prompt, can the model produce the video in which the specified task is carried out? The paradigm is considered advantageous because the reasoning is native to the visual medium, unfolding directly in the frames rather than through language or code. Whether this native route is in fact the more reliable path to visual reasoning has not been tested against a symbolic alternative under the same conditions. We therefore pose the same tasks, with identical inputs, output specification and evaluator, to both media: rather than denoising pixels, a coding agent writes a program that renders the answer video, which an unmodified rule-based evaluator scores. On VBVR-Pro-Bench (Xu et al., 2026), a 500-instance suite spanning five cognitive categories with symbolic ground truth, the agent receives the same first frame and prompt as the video model, with no access to ground truth, metadata or generation models, and one attempt per instance. Three closed-model agents (Codex with gpt-6-astra, Claude Code with Fable 5.1 and Gemini CLI with Gemini 3.1 Pro) score 0.923, 0.894 and 0.893, each more than 0.22 above the strongest video model. Among 23 runnable open-weight models, the best, GLM-5, reaches 0.572, above all video models except the RL-trained one. Together, we show that for tasks whose solutions can be computed from a first frame and a prompt, program synthesis is currently a substantially more reliable route to visual reasoning than video generation. We further distinguish depictive programs, which navigate the image to recover a transferable scheme, from propositional programs, which operate on hard-coded values, revealing how visual reasoning unfolds in agent-written programs and what it implies for its nature of reasoning in general.",
+   "upvotes": 71,
+   "discussionId": "6b07c9c20a42b5746a881ad4",
+   "projectPage": "https://solve-vision-with-code.com/",
+   "organization": {
+    "_id": "691d9a1012cc4d473e1c862f",
+    "name": "CarnegieMellonU"
+   }
+  },
+  "publishedAt": "2026-11-24T19:00:00.000Z",
+  "title": "Solve Vision with Code: Coding Agents Are Stronger Visual Reasoners Than Video Models",
+  "summary": "Video generation models are increasingly evaluated as visual reasoners: given a first frame and a natural-language prompt, can the model produce the video in which the specified task is carried out? The paradigm is considered advantageous because the reasoning is native to the visual medium, unfolding directly in the frames rather than through language or code. Whether this native route is in fact the more reliable path to visual reasoning has not been tested against a symbolic alternative under the same conditions. We therefore pose the same tasks, with identical inputs, output specification and evaluator, to both media: rather than denoising pixels, a coding agent writes a program that renders the answer video, which an unmodified rule-based evaluator scores. On VBVR-Pro-Bench (Xu et al., 2026), a 500-instance suite spanning five cognitive categories with symbolic ground truth, the agent receives the same first frame and prompt as the video model, with no access to ground truth, metadata or generation models, and one attempt per instance. Three closed-model agents (Codex with gpt-6-astra, Claude Code with Fable 5.1 and Gemini CLI with Gemini 3.1 Pro) score 0.923, 0.894 and 0.893, each more than 0.22 above the strongest video model. Among 23 runnable open-weight models, the best, GLM-5, reaches 0.572, above all video models except the RL-trained one. Together, we show that for tasks whose solutions can be computed from a first frame and a prompt, program synthesis is currently a substantially more reliable route to visual reasoning than video generation. We further distinguish depictive programs, which navigate the image to recover a transferable scheme, from propositional programs, which operate on hard-coded values, revealing how visual reasoning unfolds in agent-written programs and what it implies for its nature of reasoning in general.",
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.34813.png",
+  "numComments": 6,
+  "organization": {
+   "_id": "691d9a1012cc4d473e1c862f",
+   "name": "CarnegieMellonU"
+  },
+  "isAuthorParticipating": true
+ },
+ {
+  "paper": {
+   "id": "2611.31619",
+   "authors": [
+    {
+     "_id": "6b07cc6b0a42b5746a881b0d",
+     "name": "Arya Sikder",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-26T16:33:30.511Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b07cc6b0a42b5746a881b0e",
+     "name": "Sriram Pillutla",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-26T08:45:05.416Z",
+     "hidden": false
+    }
+   ],
+   "mediaUrls": [
+    "https://cdn-uploads.huggingface.co/production/uploads/66470aa99b7b86d4ee55f5c3/zJgxW9330S_puB5dvDaSO.mp4"
+   ],
+   "publishedAt": "2026-11-23T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-27T00:00:00.000Z",
+   "title": "What a Forecasting Leaderboard Can Establish: Resolution Reporting for Zero-Shot Time-Series Models",
+   "summary": "A foundation model for time series is pretrained once and then asked to forecast series it has never seen, so the evidence for it is its score on held-out datasets. Such datasets are scarce, and a few public leaderboards carry most comparisons, yet none of them states how small a difference its datasets can detect. We call that quantity the resolution of a board and introduce Vernier, a tool that computes it from the files a board already publishes. Vernier also reports which entries a board cannot separate from its leader and whether its order changes when unrelated parties submit. GIFT-Eval resolves 6.8 rank places, and its displayed neighbours sit 0.91 apart. The ten places of its top ten hold fewer than two resolvable steps. fev-bench, Chronos Benchmark II and TIME show the same pattern: their resolution is 3.6 to 19 times the gap between neighbours. With each of its 2,554 series as an independent source, BOOM is the one board that resolves its top ten. Below the resolution the order depends on who else submitted: across four boards, rules that rank against the pool reversed 43 top-ten pairs with neither entry rerun, in one update in seven. Boards also do not record how much history a model receives. On 70 configurations, shortening it raised the error of three of four open models, two of them by 15%. We release Vernier, which runs this report with one command on any leaderboard that publishes per-dataset scores: https://github.com/therealram18/vernier",
+   "upvotes": 60,
+   "discussionId": "6b07cc6b0a42b5746a881b0f",
+   "githubRepo": "https://github.com/therealram18/vernier",
+   "githubRepoAddedBy": "user",
+   "ai_summary": "A tool called Vernier measures the smallest score difference a time-series forecasting leaderboard can distinguish, showing that most boards cannot separate top entries and that ranking order can change with pool composition.",
+   "ai_keywords": [
+    "foundation model",
+    "time series forecasting",
+    "pretrained model",
+    "held-out datasets",
+    "leaderboard resolution",
+    "rank places",
+    "per-dataset scores",
+    "open models",
+    "context length",
+    "GIFT-Eval",
+    "fev-bench",
+    "Chronos Benchmark II",
+    "TIME",
+    "BOOM",
+    "Vernier"
+   ],
+   "ai_summary_model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "githubStars": 11
+  },
+  "publishedAt": "2026-11-22T19:00:00.000Z",
+  "title": "What a Forecasting Leaderboard Can Establish: Resolution Reporting for Zero-Shot Time-Series Models",
+  "summary": "A foundation model for time series is pretrained once and then asked to forecast series it has never seen, so the evidence for it is its score on held-out datasets. Such datasets are scarce, and a few public leaderboards carry most comparisons, yet none of them states how small a difference its datasets can detect. We call that quantity the resolution of a board and introduce Vernier, a tool that computes it from the files a board already publishes. Vernier also reports which entries a board cannot separate from its leader and whether its order changes when unrelated parties submit. GIFT-Eval resolves 6.8 rank places, and its displayed neighbours sit 0.91 apart. The ten places of its top ten hold fewer than two resolvable steps. fev-bench, Chronos Benchmark II and TIME show the same pattern: their resolution is 3.6 to 19 times the gap between neighbours. With each of its 2,554 series as an independent source, BOOM is the one board that resolves its top ten. Below the resolution the order depends on who else submitted: across four boards, rules that rank against the pool reversed 43 top-ten pairs with neither entry rerun, in one update in seven. Boards also do not record how much history a model receives. On 70 configurations, shortening it raised the error of three of four open models, two of them by 15%. We release Vernier, which runs this report with one command on any leaderboard that publishes per-dataset scores: https://github.com/therealram18/vernier",
+  "mediaUrls": [
+   "https://cdn-uploads.huggingface.co/production/uploads/66470aa99b7b86d4ee55f5c3/zJgxW9330S_puB5dvDaSO.mp4"
+  ],
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.31619.png",
+  "numComments": 5,
+  "isAuthorParticipating": true
+ },
+ {
+  "paper": {
+   "id": "2611.34457",
+   "authors": [
+    {
+     "_id": "6b08edfd51a3cf3678af3845",
+     "name": "Zhenchen Tang",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-27T08:45:04.861Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af3846",
+     "name": "Haolin Lu",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af3847",
+     "name": "Songlin Yang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af3848",
+     "name": "Xiaotong Zhao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af3849",
+     "name": "Ran Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af384a",
+     "name": "Bo Peng",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af384b",
+     "name": "Shuai Li",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af384c",
+     "name": "Haotian Fan",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af384d",
+     "name": "Haobin Zhong",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af384e",
+     "name": "Yanni Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af384f",
+     "name": "Songlian Li",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af3850",
+     "name": "Ning Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af3851",
+     "name": "Xun Gao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af3852",
+     "name": "Alan Zhao",
+     "hidden": false
+    },
+    {
+     "_id": "6b08edfd51a3cf3678af3853",
+     "name": "Jing Dong",
+     "hidden": false
+    }
+   ],
+   "publishedAt": "2026-11-25T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-27T00:00:00.000Z",
+   "title": "ProxyGenBench: Benchmarking Proxy-Guided Video Generation",
+   "summary": "Recent video generators produce realistic videos, yet controlling how scenes unfold remains challenging. Structural proxies, such as animated 3D blockouts, guide generation by specifying scene layout, motion, camera behavior, and event order. However, these coarse inputs leave details unspecified and may contain artifacts that should not be reproduced. Successful proxy-guided generation must therefore Preserve intended structure, Complete missing content and correct proxy artifacts, and Bind text, image, and audio conditions to the right entities and events. We introduce ProxyGenBench to study these interacting requirements, with 312 evaluation cases from 60 scenes across three scene tasks and controlled variations in proxy fidelity, text detail, and multimodal inputs. We evaluate five video generators using verified, case-specific checklists. Experiments show that proxies improve spatiotemporal control, but greater proxy detail can coincide with poorer completion, while strong structural adherence does not ensure correct binding.",
+   "upvotes": 37,
+   "discussionId": "6b08edfd51a3cf3678af3854",
+   "projectPage": "https://2kxx.github.io/ProxyGenBench/",
+   "githubRepo": "https://github.com/2kxx/ProxyGenBench",
+   "githubRepoAddedBy": "user",
+   "ai_summary": "A benchmark assesses how well video generators follow animated 3D blockouts while preserving structure, filling missing content, correcting proxy artifacts, and binding multimodal conditions to the correct entities and events.",
+   "ai_keywords": [
+    "video generators",
+    "structural proxies",
+    "animated 3D blockouts",
+    "proxy-guided generation",
+    "spatiotemporal control",
+    "multimodal inputs",
+    "text/image/audio conditions",
+    "structural adherence",
+    "multimodal binding",
+    "proxy fidelity",
+    "ProxyGenBench"
+   ],
+   "ai_summary_model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "githubStars": 9,
+   "organization": {
+    "_id": "66543b6e420092799d2f625c",
+    "name": "tencent"
+   }
+  },
+  "publishedAt": "2026-11-24T19:00:00.000Z",
+  "title": "ProxyGenBench: Benchmarking Proxy-Guided Video Generation",
+  "summary": "Recent video generators produce realistic videos, yet controlling how scenes unfold remains challenging. Structural proxies, such as animated 3D blockouts, guide generation by specifying scene layout, motion, camera behavior, and event order. However, these coarse inputs leave details unspecified and may contain artifacts that should not be reproduced. Successful proxy-guided generation must therefore Preserve intended structure, Complete missing content and correct proxy artifacts, and Bind text, image, and audio conditions to the right entities and events. We introduce ProxyGenBench to study these interacting requirements, with 312 evaluation cases from 60 scenes across three scene tasks and controlled variations in proxy fidelity, text detail, and multimodal inputs. We evaluate five video generators using verified, case-specific checklists. Experiments show that proxies improve spatiotemporal control, but greater proxy detail can coincide with poorer completion, while strong structural adherence does not ensure correct binding.",
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.34457.png",
+  "numComments": 3,
+  "organization": {
+   "_id": "66543b6e420092799d2f625c",
+   "name": "tencent"
+  },
+  "isAuthorParticipating": false
+ }
+]

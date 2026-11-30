@@ -87,7 +87,8 @@ def load_settings(path: Path | None = None) -> tuple[Settings, list[str]]:
     if not target.exists():
         return Settings(), []
     try:
-        data = tomllib.loads(target.read_text(encoding="utf-8"))
+        # utf-8-sig: Notepad and PowerShell 5 save UTF-8 with a BOM.
+        data = tomllib.loads(target.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         return Settings(), [
             f"settings.toml at {target} is unreadable ({type(exc).__name__}: {exc}); using defaults"

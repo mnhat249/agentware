@@ -7,8 +7,8 @@
 | Item | Status | Notes |
 |---|---|---|
 | Claude Code team setup (CLAUDE.md, agents, skills, hooks) | ✅ done | 2026-11-29, `.claude/` is local only |
-| S01 Foundations (package, contracts, store, HTTP gateway, trace, kill switch) | 🟡 done, not committed | 2026-11-30, 78 tests pass; waiting for review + commit |
-| Collect (RSS/arXiv/HN/GitHub) | ⏳ not started | |
+| S01 Foundations (package, contracts, store, HTTP gateway, trace, kill switch) | ✅ committed | `914bf66` on branch `s01-foundations` (not merged into `main`, not pushed) |
+| Collect (GitHub, HF, HN, lab blogs, Bluesky, custom RSS) — S02 | 🟡 done, not committed | branch `s02-collectors`; 142 tests pass; live run: 20/20 sources OK |
 | Dedupe | ⏳ not started | |
 | Junk filter | ⏳ not started | |
 | English summary | ⏳ not started | |
@@ -32,6 +32,16 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 03:55 UTC — S01 committed, S02 Collectors implemented
+- **Models/agents:** Opus 5.5 (main session, T00–T05 implemented directly)
+- **Done:** S01 committed as `914bf66` on new branch `s01-foundations` (demo traces left untracked; fake key strings in tests are now built at runtime so no key-shaped literal is committed). S02 on branch `s02-collectors`: `collectors/base.py` (Collector protocol, `CollectContext` with notes/skip decisions, HTML/date helpers), `collectors/registry.py` (`feeds.toml` loader + user `[[custom_rss]]` in `<data dir>/feeds.toml`, circuit breaker 3 fails → 30 min doubling to 12 h, rate limit pauses until retry time, interval scheduling with `force` for Run now, stores items + star snapshots), `collectors/feeds.toml` (all URLs/handles), collectors `github.py` (search: 4 topics + 1 keyword, forks/archived skipped, rate-limit stop with reset time; releases Atom with pre-releases skipped), `huggingface.py` (papers today+yesterday, trending models with tags incl. `base_model:`), `hackernews.py` (Algolia, title-only, 48 h re-score window, link + HN thread as two links), `rss.py` (lab blogs + custom, AINews prefix, stale flag, moved flag, broken-XML tolerant, harmless Content-Type bozo ignored), `bluesky.py` (one source per handle, reposts skipped, link embeds). CLI: `run --once --sources-only` and `--source <id>`; kill-switch watcher runs during a run; `GITHUB_TOKEN` / `HF_TOKEN` read from the environment if set.
+- **Contract additions:** `HttpStatusError.headers`; `repo.record_source_result(note=...)`, `repo.add_star_snapshot`, `repo.star_velocity` → `StarVelocity(gained, span_hours)` or None (unknown, not zero); `paths.user_feeds_file()`. Collectors set `entity_key` where it is obvious (`gh:`, `arxiv:`, `hf:model:`); S03 may recompute.
+- **Bug found in the live demo and fixed:** `feeds.toml` / `settings.toml` saved by Notepad or PowerShell 5 have a UTF-8 BOM and failed to parse → now read as `utf-8-sig` (test added).
+- **Files changed:** `src/agentware/collectors/**`, `src/agentware/cli.py`, `src/agentware/paths.py`, `src/agentware/config.py`, `src/agentware/store/repo.py`, `src/agentware/tools/http.py`, `pyproject.toml` (mypy: feedparser has no stubs), `tests/collectors/**`, `tests/fixtures/{github,huggingface,hackernews,rss,bluesky}/**` (real responses recorded 2026-11-30 ~03:45 UTC, trimmed, account details removed), `tests/test_cli.py`, `tests/test_http.py`, `tests/test_trace.py`, `progress.md`, `docs/sessions/README.md`, `CLAUDE.md` §3
+- **Tests run:** `ruff format --check` → 42 files already formatted · `ruff check` → All checks passed · `mypy src` → no issues in 26 files · `pytest -q` → 142 passed (tests per collector file: bluesky 7, github 11, hackernews 8, huggingface 9, rss 11, registry 16) · live `run --once --sources-only` → 20/20 sources OK, 372 items (2nd run 360; DeepMind/HF blog/ollama answered 304) · 404 demo (custom feed, scratch data dir): 3 runs `HTTP 404 - feed moved?`, 4th run `paused until …+30 min`, `status` shows `paused` with the message · grep: no `httpx` outside `tools/`, no SQL outside `store/`.
+- **Open issues:** collection is sequential (~30 s for 20 sources); `last_item_count` shows 0 after a 304; `hf.co` Bluesky account has almost no posts; GitHub search returns many low-star repos (S03's popularity gate drops them); S02 not committed yet.
+- **Next:** commit S02 → S03 (pipeline) and S04 (summaries) can start; both only need S01.
 
 ### 2026-11-30 03:40 UTC — S01 Foundations implemented
 - **Models/agents:** Opus 5.5 (main session, implemented T01–T03 directly; no `/orchestrate` because `.claude/` is not in this checkout)

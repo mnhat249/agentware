@@ -7,19 +7,31 @@ The single-run cycle lives here until S05 moves it to ``agent/runner.py`` and ad
 from __future__ import annotations
 
 import argparse
+import os
 import secrets
+import sqlite3
 import sys
 from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime
 
 from agentware import __version__, paths
-from agentware.config import load_settings
+from agentware.collectors.registry import (
+    CollectResult,
+    Registry,
+    default_collectors,
+    load_sources,
+)
+from agentware.config import Settings, load_settings
 from agentware.models import RunStatus
 from agentware.safety.killswitch import KillSwitch, KillSwitchTriggered
 from agentware.store import SchemaTooNewError, StoreLockedError, connect, repo
 from agentware.timeutil import compact, to_iso, utcnow
+from agentware.tools.cache import HttpCache
+from agentware.tools.http import HttpGateway
 from agentware.trace.writer import RunTrace
+
+SECRET_ENV = ("GITHUB_TOKEN", "HF_TOKEN")
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -47,6 +59,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="make no network calls; the run and its trace are still recorded",
     )
+    run.add_argument(
+        "--sources-only",
+        action="store_true",
+        help="only collect from the sources (no merging or summaries) and print per-source counts",
+    )
+    run.add_argument(
+        "--source",
+        action="append",
+        metavar="ID",
+        help="only this source id (repeatable), e.g. --source hackernews",
+    )
 
     sub.add_parser("status", help="show the kill switch, sources and recent runs")
     sub.add_parser("stop", help="activate the kill switch (stops the current and next runs)")
@@ -64,7 +87,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return EXIT_USAGE
-        return run_once(dry_run=args.dry_run)
+        return run_once(
+            dry_run=args.dry_run,
+            sources_only=args.sources_only,
+            only=set(args.source) if args.source else None,
+        )
     if command == "status":
         return show_status()
     if command == "stop":
@@ -74,8 +101,67 @@ def main(argv: Sequence[str] | None = None) -> int:
     return EXIT_USAGE  # pragma: no cover - argparse rejects unknown commands
 
 
-def run_once(*, dry_run: bool, trigger: str = "cli") -> int:
-    """One cycle: start trace, check the kill switch, (collect...), finish trace."""
+def _secrets() -> dict[str, str]:
+    """Optional tokens from the environment (S08 moves these to Credential Manager)."""
+    return {k: os.environ[k] for k in SECRET_ENV if os.environ.get(k, "").strip()}
+
+
+def _collect(
+    conn: sqlite3.Connection,
+    trace: RunTrace,
+    killswitch: KillSwitch,
+    settings: Settings,
+    *,
+    only: set[str] | None,
+) -> CollectResult:
+    registry = Registry(conn, load_sources(paths.user_feeds_file()), default_collectors())
+    if only:
+        unknown = only - {s.id for s in registry.sources}
+        if unknown:
+            raise ValueError(f"unknown source id(s): {', '.join(sorted(unknown))}")
+    http = settings.http
+    with HttpGateway(
+        killswitch=killswitch,
+        trace=trace,
+        cache=HttpCache(conn),
+        timeout_s=http.timeout_s,
+        retries=http.retries,
+        backoff_base_s=http.backoff_base_s,
+        max_retry_after_s=http.max_retry_after_s,
+        max_body_bytes=http.max_body_bytes,
+    ) as gateway:
+        return registry.collect_all(
+            http=gateway,
+            trace=trace,
+            killswitch=killswitch,
+            now=utcnow(),
+            force=True,  # a CLI run is "Run now": intervals are ignored, pauses are not
+            secrets=_secrets(),
+            only=only,
+        )
+
+
+def _print_collect(result: CollectResult) -> None:
+    print(f"{'source':<38} {'result':<8} {'items':>5} {'ms':>6}  note")
+    for run in result.runs:
+        print(
+            f"{run.source_id:<38} {run.outcome:<8} {len(run.items):>5} {run.ms:>6}  "
+            f"{run.message or ''}"
+        )
+    print(
+        f"{len(result.items)} items from {result.count('ok')} sources "
+        f"({result.count('error')} failed, {result.count('skipped')} skipped)"
+    )
+
+
+def run_once(
+    *,
+    dry_run: bool,
+    sources_only: bool = False,
+    only: set[str] | None = None,
+    trigger: str = "cli",
+) -> int:
+    """One cycle: start trace, check the kill switch, collect, (S03+: process), finish."""
     settings, warnings = load_settings()
     killswitch = KillSwitch()
     started = utcnow()
@@ -87,7 +173,9 @@ def run_once(*, dry_run: bool, trigger: str = "cli") -> int:
         return EXIT_ERROR
 
     status = RunStatus.RUNNING
-    counts = {"sources": 0, "items": 0, "stories": 0}
+    counts = {"sources": 0, "sources_failed": 0, "items": 0, "stories": 0}
+    collected: CollectResult | None = None
+    killswitch.start_watcher()  # `agentware stop` from another terminal cancels this run
     with (
         closing(conn),
         RunTrace.open(
@@ -115,13 +203,16 @@ def run_once(*, dry_run: bool, trigger: str = "cli") -> int:
             trace.emit("config", "warning", message=warning)
         try:
             killswitch.check()
-            # S02 wires the collectors in here, S03 the pipeline, S04 the summaries.
-            reason = (
-                "dry run: no network calls"
-                if dry_run
-                else "no collectors are registered yet (added in S02)"
-            )
-            trace.emit("collect", "decision", decision="skip", reason=reason)
+            if dry_run:
+                trace.emit(
+                    "collect", "decision", decision="skip", reason="dry run: no network calls"
+                )
+            else:
+                collected = _collect(conn, trace, killswitch, settings, only=only)
+                counts["sources"] = collected.count("ok")
+                counts["sources_failed"] = collected.count("error")
+                counts["items"] = len(collected.items)
+                # S03 adds the pipeline here, S04 the summaries (unless --sources-only).
             status = RunStatus.OK
         except KillSwitchTriggered as exc:
             status = RunStatus.KILLED
@@ -130,6 +221,7 @@ def run_once(*, dry_run: bool, trigger: str = "cli") -> int:
             status = RunStatus.FAILED
             trace.emit("run", "error", error=type(exc).__name__, message=str(exc))
         finally:
+            killswitch.stop_watcher()
             finished = utcnow()
             repo.finish_run(conn, run_id, status=status, finished_at=finished, counts=counts)
             trace.emit(
@@ -148,7 +240,9 @@ def run_once(*, dry_run: bool, trigger: str = "cli") -> int:
     if status is RunStatus.FAILED:
         print(f"Run {run_id} failed; see the trace: {trace_note}", file=sys.stderr)
         return EXIT_ERROR
-    label = " (dry run)" if dry_run else ""
+    if collected is not None:
+        _print_collect(collected)
+    label = " (dry run)" if dry_run else " (sources only)" if sources_only else ""
     print(f"Run {run_id} finished: {status.value}{label}")
     print(f"Trace: {trace_note}")
     return EXIT_OK
