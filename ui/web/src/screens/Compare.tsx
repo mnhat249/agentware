@@ -42,7 +42,7 @@ export function Compare({ onBack }: { onBack: () => void }) {
           </Button>
         </div>
         <TextHeading elementType="h1">Compare papers</TextHeading>
-        <div className="compare-grid" style={{ gridTemplateColumns: `repeat(${view.papers.length}, minmax(0, 1fr))` }}>
+        <div className="compare-grid" style={{ gridTemplateColumns: `repeat(${view.papers.length}, minmax(150px, 1fr))` }}>
           {view.papers.map((p) => (
             <section key={p.story_id} className="detail-section" aria-label={p.title}>
               <TextSmallStrong elementType="h2">{p.title}</TextSmallStrong>
@@ -115,7 +115,7 @@ export function Compare({ onBack }: { onBack: () => void }) {
           Export saved papers (BibTeX)
         </Button>
       </div>
-      {exportNote && <TextSmall className="muted">{exportNote}</TextSmall>}
+      {exportNote && <TextSmall className="muted export-note">{exportNote}</TextSmall>}
     </div>
   );
 }

@@ -42,6 +42,8 @@ export function Threads({ onOpen, onCompare }: { onOpen: (storyId: number) => vo
     setOpen(await a.thread(id));
     setBoard(await a.board(id));
     setNote(null);
+    setError(null);
+    setClaim("");
     void load();
   };
   const reloadBoard = async () => {
@@ -59,11 +61,21 @@ export function Threads({ onOpen, onCompare }: { onOpen: (storyId: number) => vo
     setError(res.ok ? null : (res.error ?? "Could not move the paper."));
     await reloadBoard();
   };
+  const removeClaim = async (claimId: number) => {
+    const res = await (await api()).delete_claim(claimId);
+    setError(res.ok ? null : (res.error ?? "Could not delete the claim."));
+    await reloadBoard();
+  };
   const exportAll = async () => {
     if (!open) return;
     const a = await api();
     const md = await a.export_board(open.id);
     setNote(md.ok ? `Saved ${md.path} and ${md.bib_path}` : (md.error ?? "Could not export."));
+  };
+  const exportThreadBib = async () => {
+    if (!open) return;
+    const res = await (await api()).export_bibtex("thread", open.id);
+    setNote(res.ok ? `Saved ${res.count} entries to ${res.path}` : (res.error ?? "Could not export."));
   };
   const addPaper = async () => {
     if (!open) return;
@@ -72,6 +84,7 @@ export function Threads({ onOpen, onCompare }: { onOpen: (storyId: number) => vo
     if (res.ok) {
       setPaperRef("");
       setOpen(await (await api()).thread(open.id));
+      await reloadBoard();
     }
   };
   const remove = async () => {
@@ -165,6 +178,16 @@ export function Threads({ onOpen, onCompare }: { onOpen: (storyId: number) => vo
                     Add: {p.title}
                   </Button>
                 ))}
+                <div className="detail-actions">
+                  <Button
+                    size="small"
+                    variant="subtle"
+                    aria-label={`Delete claim: ${c.text}`}
+                    onPress={() => void removeClaim(c.id)}
+                  >
+                    Delete claim
+                  </Button>
+                </div>
               </div>
             ))}
             <InputField label="New claim" placeholder="Methods that use…" value={claim} onChange={setClaim} />
@@ -175,8 +198,11 @@ export function Threads({ onOpen, onCompare }: { onOpen: (storyId: number) => vo
               <Button size="small" variant="neutral" onPress={() => void exportAll()}>
                 Export Markdown and BibTeX
               </Button>
+              <Button size="small" variant="neutral" onPress={() => void exportThreadBib()}>
+                Export all thread papers (BibTeX)
+              </Button>
             </div>
-            {note && <TextSmall className="muted">{note}</TextSmall>}
+            {note && <TextSmall className="muted export-note">{note}</TextSmall>}
           </section>
         )}
 

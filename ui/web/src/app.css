@@ -512,10 +512,15 @@ body {
   margin: 0;
   padding-inline-start: 20px;
 }
+.export-note {
+  overflow-wrap: anywhere;
+}
 .compare-grid {
   display: grid;
   gap: var(--space-300, 12px);
   align-items: start;
+  /* three or four papers do not fit the compact window: scroll sideways, keep columns readable */
+  overflow-x: auto;
 }
 .paper-questions {
   display: grid;

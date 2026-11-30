@@ -157,6 +157,43 @@ def test_board_claims_papers_and_export(db: sqlite3.Connection, tmp_path: Path) 
     assert db.execute("SELECT COUNT(*) FROM board_claims").fetchone()[0] == 0
 
 
+def test_many_key_clashes_stay_letters_and_unique() -> None:
+    same = [meta(f"2611.{i:05d}", "Offline RL", ["Ada Lovelace"], year=2026) for i in range(30)]
+    keys = list(bibtex.assign_keys(same).values())
+    assert len(set(keys)) == 30 and all(re.fullmatch(r"[a-z0-9]+", k) for k in keys)
+    assert keys[0] == "lovelace2026offline" and keys[27] == "lovelace2026offlineaa"
+
+
+def test_board_export_keeps_the_keys_the_board_shows(db: sqlite3.Connection) -> None:
+    for i in (1, 2):  # same author, year and first word: the second one gets a letter
+        papers.upsert_paper(
+            db, meta(f"2611.0000{i}", "Offline RL", ["Ada Lovelace"], year=2026), NOW
+        )
+    svc = ThreadService(db, lambda: NOW)
+    tid = svc.create("T", [], ["2611.00001", "2611.00002", "2611.00003"])
+    claim = board.add_claim(db, tid, "Only the second, plus one not looked up yet")
+    board.assign(db, claim, "2611.00002", True)
+    board.assign(db, claim, "2611.00003", True)
+    shown = board.view(db, tid)["claims"][0]["papers"][0]["key"]
+    markdown, bib = board.export(db, tid) or ("", "")
+    assert shown == "lovelace2026offlinea" and check_bib(bib) == [shown]
+    assert f"[@{shown}, arXiv:2611.00003]" in markdown
+
+
+def test_compare_never_shifts_papers(db: sqlite3.Connection) -> None:
+    ids = [add_story(db, i) for i in (1, 2)]
+    for n, story in ((1, ids[0]), (2, ids[0]), (3, ids[1])):  # two papers in the first story
+        papers.upsert_paper(
+            db, meta(f"2611.0000{n}", f"Paper {n}", ["A B"], story_id=story, year=2026), NOW
+        )
+    r = reader()
+    assert sorted(c["title"] for c in r.comparable_papers()) == ["Paper 1", "Paper 3"]
+    got = r.compare_papers(ids)
+    assert [p["title"] for p in got["papers"]] == ["Paper 1", "Paper 3"]
+    missing = r.compare_papers([424242, *ids])
+    assert missing["ok"] is False and "no longer available" in missing["error"]
+
+
 def test_board_bridge_roundtrip(db: sqlite3.Connection) -> None:
     papers.upsert_paper(db, meta("2611.00001", "Offline RL", ["Ada L"], year=2026), NOW)
     r = reader()

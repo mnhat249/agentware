@@ -6,7 +6,7 @@ import sqlite3
 from typing import Any
 
 from agentware.scholar.models import PaperMeta
-from agentware.store import papers
+from agentware.store import paper_cards, papers
 from agentware.store.db import transaction
 
 
@@ -80,11 +80,18 @@ def saved_paper_ids(conn: sqlite3.Connection) -> list[str]:
 
 
 def paper_ids_for_stories(conn: sqlite3.Connection, story_ids: list[int]) -> list[str]:
-    ids: list[str] = []
-    for sid in story_ids:
-        row = conn.execute(
-            "SELECT arxiv_id FROM paper_meta WHERE story_id = ? AND title != '' LIMIT 1", (sid,)
-        ).fetchone()
-        if row:
-            ids.append(str(row[0]))
-    return ids
+    found = (paper_cards.paper_for_story(conn, sid) for sid in story_ids)
+    return [i for i in found if i is not None]
+
+
+def comparable(conn: sqlite3.Connection, *, limit: int = 200) -> list[dict[str, Any]]:
+    """One paper per story (the one :func:`paper_cards.paper_for_story` picks), newest first."""
+    rows = conn.execute(
+        """
+        SELECT story_id, title, year, MIN(arxiv_id) FROM paper_meta
+        WHERE story_id IS NOT NULL AND title != ''
+        GROUP BY story_id ORDER BY MAX(fetched_at) DESC LIMIT ?
+        """,
+        (limit,),
+    ).fetchall()
+    return [{"story_id": r["story_id"], "title": r["title"], "year": r["year"]} for r in rows]

@@ -65,7 +65,9 @@ def papers_needing_card(conn: sqlite3.Connection, *, limit: int) -> list[tuple[s
 
 def paper_for_story(conn: sqlite3.Connection, story_id: int) -> str | None:
     row = conn.execute(
-        "SELECT arxiv_id FROM paper_meta WHERE story_id = ? AND title != '' LIMIT 1", (story_id,)
+        "SELECT arxiv_id FROM paper_meta WHERE story_id = ? AND title != ''"
+        " ORDER BY arxiv_id LIMIT 1",
+        (story_id,),
     ).fetchone()
     return str(row[0]) if row else None
 

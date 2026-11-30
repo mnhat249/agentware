@@ -68,12 +68,15 @@ def export(conn: sqlite3.Connection, thread_id: int) -> tuple[str, str] | None:
     if thread is None:
         return None
     claims = board.claims(conn, thread_id)
-    ids = [i for c in claims for i in c["papers"]]
-    metas = board.metas(conn, ids)
-    bib, keys = bibtex.export(metas)
+    placed = {i for c in claims for i in c["papers"]}
+    # Keys come from all the thread's papers, so they match the board and the thread's .bib.
+    in_thread = board.metas(conn, [p["arxiv_id"] for p in threads.thread_papers(conn, thread_id)])
+    metas = [m for m in in_thread if m.arxiv_id in placed]
+    bib, keys = bibtex.export(metas, bibtex.assign_keys(in_thread))
     lines = [f"# Related work: {thread.name}", ""]
     for c in claims:
-        cites = ", ".join(f"@{keys[i]}" for i in c["papers"] if i in keys)
+        # A paper whose details are not fetched yet has no entry; name it so it is not lost.
+        cites = ", ".join(f"@{keys[i]}" if i in keys else f"arXiv:{i}" for i in c["papers"])
         lines.append(f"- {c['text']}" + (f" [{cites}]" if cites else ""))
     lines += ["", "## References", ""]
     by_id = {m.arxiv_id: m for m in metas}

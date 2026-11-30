@@ -84,13 +84,25 @@ def base_key(meta: PaperMeta) -> str:
 def assign_keys(metas: list[PaperMeta]) -> dict[str, str]:
     """arXiv id -> unique citation key, the same on every export for the same set."""
     keys: dict[str, str] = {}
-    used: dict[str, int] = {}
+    taken: set[str] = set()
     for meta in sorted(metas, key=lambda m: m.arxiv_id):
-        base = base_key(meta)
-        n = used.get(base, 0)
-        used[base] = n + 1
-        keys[meta.arxiv_id] = base if n == 0 else f"{base}{chr(ord('a') + n - 1)}"
+        base = key = base_key(meta)
+        n = 0
+        while key in taken:
+            n += 1
+            key = base + _suffix(n)
+        taken.add(key)
+        keys[meta.arxiv_id] = key
     return keys
+
+
+def _suffix(n: int) -> str:
+    """1 -> a, 26 -> z, 27 -> aa."""
+    letters = ""
+    while n:
+        n, rest = divmod(n - 1, 26)
+        letters = chr(ord("a") + rest) + letters
+    return letters
 
 
 def _balanced(text: str) -> bool:
@@ -132,10 +144,17 @@ def entry(meta: PaperMeta, key: str) -> str:
     return _from_source(meta, key) or _from_arxiv(meta, key)
 
 
-def export(metas: list[PaperMeta]) -> tuple[str, dict[str, str]]:
-    """The .bib text for ``metas`` (papers without a title are left out) and the key of each."""
+def export(
+    metas: list[PaperMeta], keys: dict[str, str] | None = None
+) -> tuple[str, dict[str, str]]:
+    """The .bib text for ``metas`` (papers without a title are left out) and the key of each.
+
+    Pass ``keys`` (from :func:`assign_keys` over a larger set) to export a subset with the same
+    keys as the whole set.
+    """
     usable = [m for m in metas if m.title]
-    keys = assign_keys(usable)
+    given = keys if keys is not None else assign_keys(usable)
+    keys = {m.arxiv_id: given[m.arxiv_id] for m in usable}
     by_id = {m.arxiv_id: m for m in usable}
     text = "\n\n".join(entry(by_id[i], keys[i]) for i in sorted(keys)) + ("\n" if keys else "")
     return text, keys

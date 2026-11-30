@@ -216,13 +216,20 @@ test("compare, related-work board and BibTeX export", async ({ page }) => {
   await expect(page.getByText(/\[@lovelace2026offline\]/)).toBeVisible();
   await page.getByRole("button", { name: "Export Markdown and BibTeX" }).click();
   await expect(page.getByText(/related-work-1\.md/)).toBeVisible();
+  await page.getByRole("button", { name: "Export all thread papers (BibTeX)" }).click();
+  await expect(page.getByText(/Saved 3 entries/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Delete claim:/ })).toHaveCount(2);
+  await shot(page, "board");
   await page.getByRole("button", { name: "All threads" }).click();
   await page.getByRole("button", { name: "Compare papers" }).click();
   await expect(page.getByRole("heading", { name: "Compare papers" })).toBeVisible();
   await page.getByRole("button", { name: "Export saved papers (BibTeX)" }).click();
   await expect(page.getByText(/Saved 3 entries/)).toBeVisible();
-  await page.getByRole("checkbox", { name: /Supercharging transformer/ }).check();
-  await page.getByRole("checkbox", { name: /End of Robot Learning/ }).check();
+  // The native checkbox is visually hidden (react-aria), so tick it as a user does: on the label.
+  for (const title of [/Supercharging transformer/, /End of Robot Learning/]) {
+    await page.getByText(title).click();
+    await expect(page.getByRole("checkbox", { name: title })).toBeChecked();
+  }
   await page.getByRole("button", { name: "Compare 2" }).click();
   await expect(page.getByText("Adds a learned gate to each residual path.")).toBeVisible();
   await expect(page.getByText("Not stated in the abstract.").first()).toBeVisible();

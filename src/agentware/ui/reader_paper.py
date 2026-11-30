@@ -187,40 +187,32 @@ class PaperBridgeMixin(Bridge):
     def comparable_papers(self) -> list[JsonDict]:
         """Papers that can go into the compare view: story id, title, year."""
         with closing(self._connect()) as conn:
-            rows = conn.execute(
-                "SELECT story_id, title, year FROM paper_meta WHERE story_id IS NOT NULL"
-                " AND title != '' ORDER BY fetched_at DESC LIMIT 200"
-            ).fetchall()
-        return [{"story_id": r["story_id"], "title": r["title"], "year": r["year"]} for r in rows]
+            return board.comparable(conn)
 
     def compare_papers(self, story_ids: list[int]) -> JsonDict:
         """2-4 paper cards side by side, from what is already stored (no AI call)."""
         ids = list(dict.fromkeys(int(s) for s in story_ids))
         if not 2 <= len(ids) <= 4:
             return {"ok": False, "error": "Pick two to four papers."}
-        cards = [c for c in (self.paper_card(s) for s in ids) if c is not None]
-        with closing(self._connect()) as conn:
-            titles = {
-                int(r["story_id"]): r["title"]
-                for r in conn.execute(
-                    "SELECT story_id, title FROM paper_meta WHERE story_id IN "
-                    f"({','.join('?' * len(ids))})",
-                    ids,
-                )
-            }
-        out = [
-            {
-                "story_id": s,
-                "title": titles.get(s, ""),
-                "year": c["year"],
-                "venue": c["venue"],
-                "tldr": c["tldr"],
-                "citations": c["citations"],
-                "code_url": c["code_url"],
-                "fields": (c["card"] or {}).get("fields", {}),
-            }
-            for s, c in zip(ids, cards, strict=False)
-        ]
+        out: list[JsonDict] = []
+        for story_id in ids:
+            c = self.paper_card(story_id)
+            if c is None:
+                return {"ok": False, "error": "One of those papers is no longer available."}
+            with closing(self._connect()) as conn:
+                meta = papers.get_paper(conn, c["arxiv_id"])
+            out.append(
+                {
+                    "story_id": story_id,
+                    "title": meta.title if meta else "",
+                    "year": c["year"],
+                    "venue": c["venue"],
+                    "tldr": c["tldr"],
+                    "citations": c["citations"],
+                    "code_url": c["code_url"],
+                    "fields": (c["card"] or {}).get("fields", {}),
+                }
+            )
         return {"ok": True, "papers": out}
 
     def board(self, thread_id: int) -> JsonDict:

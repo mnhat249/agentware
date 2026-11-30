@@ -19,6 +19,7 @@
 | README / AGENT.md / SAFETY.md | ✅ written in S08 part 1 | README quick start, AGENT.md, SAFETY.md, `.env.example` (on `dev`) |
 | S07 UI build (pywebview + SDS React) | ✅ built, waiting for your review | `agentware ui`; 9 screens incl. Onboarding, compact + large, light + dark; Playwright + axe 20/20; Code Connect blocked by the Figma plan (map in `docs/ui/DESIGN.md`) |
 | S08 part 1: keyring keys (`agentware keys`), PyInstaller exe + smoke, README / AGENT.md / SAFETY.md / `.env.example` | ✅ merged into `dev` | tray / toast buttons / autostart (S08 T01–T02) wait for the S06 toolkit; README setup not timed on a clean account (🧑) |
+| DEPTH-PLAN Track 1 "Paper & ideas" (tasks 1-5) | ✅ code done, committed locally, not pushed | on top of `583b261` (`depth/track1`); pytest 877, Playwright 22/22; no live API/LLM call, `.bib` not compiled |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
 
@@ -33,6 +34,22 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 — Verify and commit Track 1, task 5
+- **Models/agents:** Sonnet 5.5 (direct, no subagents)
+- **Done:** re-ran every check on the working tree, then committed it on `claude/track1-playwright-checkbox-fix-3a9941`.
+- **Files changed:** `progress.md`
+- **Tests run:** `run-checks.js all` → PASS (pytest 877 passed / 2 skipped); `ruff format --check` clean; `npm run typecheck` OK; `npm run build` OK; Playwright 22/22.
+- **Open issues:** same as the entry below.
+- **Next:** 🧑 push to `depth/track1`.
+
+### 2026-11-30 15:45 UTC — DEPTH-PLAN Track 1, task 5 finished
+- **Models/agents:** Sonnet 5.5 (direct, no orchestrate workflow, as asked)
+- **Done:** the failing Playwright test was a test problem, not a UI one: react-aria hides the native checkbox, so the test now clicks the visible title and asserts the box is checked. Review of task 5 found and fixed: no way to delete a claim in the UI; no thread `.bib` export in the UI (F20); the board did not refresh after adding a paper; compare could pair a title with another paper's card (unknown story id, or two papers in one story) and list a story twice; board export could use other citation keys than the board showed; more than 26 key clashes produced invalid characters; a claimed paper without details vanished from the Markdown; 3-4 compare columns were unreadably narrow; long export paths were cut off.
+- **Files changed:** `src/agentware/{export/bibtex.py,store/board.py,store/paper_cards.py,threads/board.py,ui/reader_paper.py}`, `ui/web/src/{screens/Compare.tsx,screens/Threads.tsx,app.css}`, `ui/web/tests/screens.spec.ts`, `tests/scholar/test_export.py`, rebuilt `ui/static`, screenshots `board-*`, `compare-*`, `threads-*`.
+- **Tests run:** `run-checks.js all` (Python 3.12, `PYTHONPATH=src`) → format/lint/typecheck PASS, pytest 877 passed / 2 skipped; `npm run typecheck` OK; `npm run build` OK; Playwright 22/22 (on port 4187, 4173 was in use by another worktree).
+- **Open issues:** `.bib` still not compiled with bibtex/biber (not installed); no live API or LLM call; not checked in the pywebview window. Left out of Track 1 earlier: F8, F11, arXiv `au:` query, S2 recommendations, OpenAlex fallback, "add to thread" on the paper card.
+- **Next:** 🧑 commit and push to `depth/track1`, then merge with Track 2 before the freeze.
 
 ### 2026-11-30 — DEPTH-PLAN Track 1, task 5 (WIP): BibTeX export, compare, related-work board
 - **Models/agents:** Sonnet (direct)
