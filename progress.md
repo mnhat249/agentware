@@ -34,6 +34,24 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 13:49 UTC — Redesign built: new reader flow (S07b)
+- **Models/agents:** Opus 5.5 then Sonnet 5.5 (main session)
+- **Asked:** approved the redesign plan ("Duyệt, làm tiếp"). Defaults taken for the unanswered decisions: plain names for the 12 fields, 3 top stories, notifications for top stories only.
+- **Done:** ux-flow-designer phases 2–4 (`docs/ui/redesign/diagrams/`, 11 clickable wireframes, `UX-FLOWS.md` with copy deck). Backend: `ui/reader.py` (setup, topics, briefing, plain agent status, check/stop/start, activity, feed by link, log folder), `ui/process.py` (real process-liveness check), plain-language log lines in `app/monitor.py`. Web: new Setup, Today (+ first briefing), Story with term popover, Saved, Following, Activity, Settings; old S07 screens removed. README "The app" section; `SAFETY.md` window monitoring and kill switch.
+- **Bugs found and fixed before commit:** a dead idle agent looked alive forever (status is only rewritten on change), so the window would never restart it; "Check now" was silently ignored while checks were paused; re-enabling notifications left the hourly limit at 0; Today repeated the "Yesterday" heading because stories are ranked by score, now grouped by day first (test added; screen tests re-run, 16 passed).
+- **Tests run:** `ruff` check + format → pass · `mypy src` → no issues in 82 files · `pytest -q` → 811 passed, 2 skipped · `npm run typecheck` and `build` → OK · `npx playwright test` (light + dark, compact + large, axe-core, no-jargon check) → 16 passed. Read-only check of the bridge on the real data: 122 stories, 3 top stories, no agent process started.
+- **Open:** your review of the real window (not launched here: it starts a background agent that uses your key); rejected-key message; start with Windows + tray (S08). Not committed.
+
+### 2026-11-30 13:35 UTC — Redesign plan for the new-user flow (S07b), waiting for approval
+- **Models/agents:** Opus 5.5 (main session)
+- **Asked:** the UI is dev-facing and hard to understand; use the UI skills and plan a complete new-user flow from scratch (not a patch of the current, AI-slop flow).
+- **Done:** pulled `dev` (up to date). Fetched and read the four skills (impeccable 4.12 `shape`/`critique`/`onboard`/`clarify`/`distill`/`operate`; ux-flow-designer; ui-ux-pro-max data CSVs; Vercel Web Interface Guidelines). The impeccable launcher and ui-ux-pro-max `search.py` were **not executed** (downloaded code); their fallbacks were used. Discovery round answered: primary user = general reader, the app runs the agent itself, keys entered in the app. Wrote `docs/ui/redesign/REDESIGN-PLAN.md` (Nielsen critique of the S07 build, shape brief, new concept model and vocabulary, screen map, first-run and everyday flows, backend needs, timeline with a cut line) and `docs/ui/redesign/use-cases.md` (UC-R1…R9, ux-flow-designer Phase 1). Checked one premise in code: ranked stories are readable before summaries are written (runner order + autocommit).
+- **Tests run:** none (planning only; no code changed).
+- **Update 13:45:** your decision — no key entry in the app; the key comes from `.env` (git-ignored; `keys.py` reads the repo-root `.env` and `%LOCALAPPDATA%\Agentware\.env`, **not** `.env.example`) or Credential Manager. Plan and use cases changed to a read-only "Summaries on / off" status.
+- **Update 13:50:** on your OK, copied the stashed `.env.example` (with your key) to the git-ignored `.env` without reading it; `keys.key_status()` now reports `GEMINI_API_KEY` and `KEENABLE_API_KEY` set (source `.env`). The stash still holds the same file (local only).
+- **Open (🧑):** approve the use cases + plan; 3 open decisions (topic names, 3 or 5 top stories, notification default).
+- **Next:** on approval, ux-flow-designer Phases 2–4 (diagrams, clickable wireframes, handoff), then build B1–B5.
+
 ### 2026-11-30 13:40 UTC — Merge every unmerged branch into `dev`
 - **Models/agents:** Opus 5.5 (main session)
 - **Done:** local `dev` from `origin/dev` (741a754). `s06-ui` fast-forwarded (it already contains `s05-agent-loop` = `claude/s05-completion-3c4a3e` @ 4088b5f, S06, S07); then `origin/s08-desktop` merged (`a6bc0a6`). Conflicts: `pyproject.toml` (kept both `ui` and `build` extras), `cli.py` (kept both `ui` and `keys` commands), `docs/sessions/README.md` and this file (kept the newest rows of both sides and every log entry).

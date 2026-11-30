@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from importlib import resources
 from pathlib import Path
 
-from agentware.ui.bridge import Bridge
+from agentware.ui.reader import ReaderBridge
 
 COMPACT = (400, 680)
 LARGE = (1200, 800)
@@ -50,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     webview.create_window(
         "Agentware",
         url=str(index),
-        js_api=Bridge(),
+        js_api=ReaderBridge(),
         width=width,
         height=height,
         min_size=MIN_SIZE,

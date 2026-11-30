@@ -1,28 +1,23 @@
-// Every screen renders its key content from the fake bridge, in light and dark, without
-// page errors; a screenshot of each is written to docs/ui/screens/ (S07 definition of done).
+// Redesigned reader flow (docs/ui/redesign): every screen in light and dark, compact and large,
+// with its key content, one interaction, no page errors, axe-core (WCAG 2.1 AA) and a check
+// that no engineering words reach reader screens. Screenshots go to docs/ui/screens/.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SHOTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs/ui/screens");
+// Words from the old, engineer-facing UI that must not appear on reader screens.
+const DEV_WORDS = /\b(pipeline|serve|run_id|probation|rss:custom|Step \d of 4|pending|trace file|Run monitor|items)\b/i;
 
-async function open(page: Page): Promise<string[]> {
+async function open(page: Page, query = "?fake"): Promise<string[]> {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await page.goto("/?fake");
-  await expect(page.getByText("Agentware", { exact: true })).toBeVisible();
+  await page.goto(`/${query}`);
   return errors;
 }
 
-async function menu(page: Page, item: string) {
-  await page.getByRole("button", { name: "Menu" }).click();
-  await page.getByRole("menuitem", { name: item }).click();
-}
-
-/** Screenshot the screen and run axe-core (WCAG 2.1 A/AA) on it: serious or critical
- * violations fail the test (UX-FLOWS §5, accessibility first). */
 async function shot(page: Page, name: string, size = "compact") {
   const theme = test.info().project.name;
   await page.screenshot({ path: path.join(SHOTS, `${name}-${size}-${theme}.png`) });
@@ -33,144 +28,142 @@ async function shot(page: Page, name: string, size = "compact") {
   expect(bad, `accessibility on ${name} (${theme})`).toEqual([]);
 }
 
-test("feed", async ({ page }) => {
-  const errors = await open(page);
-  await expect(page.getByText("Claude and I found a dwarf planet candidate")).toBeVisible();
-  await expect(page.getByText(/Summaries are off until you add a free Gemini key/)).toBeVisible();
-  await expect(page.getByText("Hot").first()).toBeVisible();
-  await shot(page, "feed");
+async function noDevWords(page: Page, where: string) {
+  const text = await page.locator("main").innerText();
+  expect(text.match(DEV_WORDS)?.[0] ?? null, `engineering word on ${where}`).toBeNull();
+}
 
-  // The read filter is an SDS Tag Toggle Group (an ARIA grid of rows).
-  await page.getByRole("row", { name: "Saved" }).click();
-  await expect(page.getByText("Supercharging transformer residual connections")).toBeVisible();
+const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("button", { name });
+
+test("setup: welcome to first briefing", async ({ page }) => {
+  const errors = await open(page, "?fake&first&checking");
+  await expect(page.getByRole("heading", { name: "Your daily AI briefing, in plain English" })).toBeVisible();
+  await shot(page, "setup-welcome");
+  await page.getByRole("button", { name: "Set up (1 minute)" }).click();
+  await expect(page.getByRole("heading", { name: "What do you want to follow?" })).toBeVisible();
+  await expect(page.getByRole("row", { name: "Language models" })).toBeVisible();
+  await shot(page, "setup-topics");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Summaries are on")).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "Let it work in the background" })).toBeVisible();
+  await shot(page, "setup-background");
+  await page.getByRole("button", { name: "Start my first briefing" }).click();
+  await expect(page.getByRole("heading", { name: "Preparing your first briefing…" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop the agent" })).toBeVisible();
+  await expect(page.getByText("Claude and I found a dwarf planet candidate")).toBeVisible(); // stories arrive during the check
+  await shot(page, "first-briefing");
+  await noDevWords(page, "first briefing");
+  expect(errors).toEqual([]);
+});
+
+test("today: top stories, days, topic filter", async ({ page }) => {
+  const errors = await open(page);
+  await expect(page.getByRole("heading", { name: "Top stories today" })).toBeVisible();
+  await expect(page.getByText(/Updated .* · next /)).toBeVisible();
+  await expect(page.getByText("Claude and I found a dwarf planet candidate")).toBeVisible();
+  await shot(page, "today");
+  await noDevWords(page, "today");
+  // Every day heading appears once, however the stories are ranked.
+  const headings = await page.getByRole("heading", { level: 2 }).allInnerTexts();
+  expect(headings).toEqual([...new Set(headings)]);
+  await page.getByRole("row", { name: "Robotics" }).click();
+  await expect(page.getByText("The End of Robot Learning and the Last Research Agenda")).toBeVisible();
   await expect(page.getByText("Claude and I found a dwarf planet candidate")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test("onboarding", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/?fake&first");
-  await expect(page.getByRole("heading", { name: "Welcome to Agentware" })).toBeVisible();
-  await expect(page.getByText("What leaves this computer")).toBeVisible();
-  await expect(page.getByText("Not set").first()).toBeVisible();
-  await shot(page, "onboarding");
-  await page.getByRole("button", { name: "Start first run" }).click();
-  await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
+test("story: summary, term popover, sources", async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole("button", { name: "Inkling-2-Mini (6 quantized uploads merged)" }).click();
+  await expect(page.getByRole("heading", { name: "Inkling-2-Mini (6 quantized uploads merged)" })).toBeVisible();
+  await expect(page.getByText("Why it matters")).toBeVisible();
+  await page.getByRole("button", { name: "GGUF: what this means" }).click();
+  await expect(page.getByText("A file format for running quantized models locally")).toBeVisible();
+  await shot(page, "story-term");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Open original" })).toBeVisible();
+  await noDevWords(page, "story");
   expect(errors).toEqual([]);
 });
 
-test("glossary term from the story text", async ({ page }) => {
+test("saved", async ({ page }) => {
   const errors = await open(page);
-  await page.getByRole("button", { name: "Inkling-2-Mini (6 quantized uploads merged)" }).click();
-  await page.getByRole("button", { name: "GGUF: open in the glossary" }).click();
-  await expect(page.getByText("A file format for running quantized models locally")).toBeVisible();
-  await expect(page.getByText("Seen in 1 story")).toBeVisible();
+  await tab(page, "Saved").click();
+  await expect(page.getByRole("heading", { name: "Saved" })).toBeVisible();
+  await expect(page.getByText("Supercharging transformer residual connections")).toBeVisible();
+  await shot(page, "saved");
+  expect(errors).toEqual([]);
+});
+
+test("following: topics, sources, terms", async ({ page }) => {
+  const errors = await open(page);
+  await tab(page, "Following").click();
+  await expect(page.getByRole("switch", { name: "Language models" })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Reinforcement learning" })).not.toBeChecked();
+  await shot(page, "following-topics");
+  await page.getByRole("tab", { name: "Sources" }).click();
+  await expect(page.getByText("Hacker News")).toBeVisible();
+  await page.getByRole("textbox", { name: "Add a feed" }).fill("ftp://not-a-feed");
+  await page.getByRole("button", { name: "Add feed" }).click();
+  await expect(page.getByText("The feed URL must start with http:// or https://.")).toBeVisible();
+  await shot(page, "following-sources");
+  // Removing one of your own feeds asks first.
+  await page.getByRole("button", { name: "Remove My old feed" }).click();
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(page.getByText("My old feed")).toBeVisible();
+  await page.getByRole("button", { name: "Remove My old feed" }).click();
+  await page.getByRole("button", { name: "Confirm: Remove My old feed" }).click();
+  await expect(page.getByText("My old feed")).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "AI terms" }).click();
+  await page.getByRole("textbox", { name: "Search AI terms" }).fill("lora");
+  await expect(page.getByText("LoRA — Low-Rank Adaptation")).toBeVisible();
+  await noDevWords(page, "following");
+  expect(errors).toEqual([]);
+});
+
+test("activity: stop the agent and start it again", async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole("button", { name: /Open Activity/ }).click();
+  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await expect(page.getByText(/This is the kill switch/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open the log folder" })).toBeVisible();
+  await shot(page, "activity");
+  await page.getByRole("button", { name: "Stop the agent" }).click();
+  await expect(page.getByRole("button", { name: "Start the agent again" })).toBeVisible();
+  await expect(page.getByText("Stopped — nothing new will arrive")).toBeVisible(); // status line
+  await shot(page, "activity-stopped");
+  await page.getByRole("button", { name: "Start the agent again" }).click();
+  await expect(page.getByRole("button", { name: "Stop the agent" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("settings: presets and advanced", async ({ page }) => {
+  const errors = await open(page);
+  await tab(page, "Settings").click();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.getByText("✓ On")).toBeVisible();
+  await shot(page, "settings");
+  await page.getByRole("button", { name: /Advanced/ }).click();
+  await expect(page.getByRole("button", { name: "Keep GGUF" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run setup again" })).toBeVisible();
+  await noDevWords(page, "settings");
   expect(errors).toEqual([]);
 });
 
 test.describe("large window", () => {
   test.use({ viewport: { width: 1200, height: 800 } });
 
-  test("feed and story side by side, left rail", async ({ page }) => {
+  test("rail, list and story side by side", async ({ page }) => {
     const errors = await open(page);
-    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Menu" })).toHaveCount(0);
-    await shot(page, "feed", "large");
-    await page.getByRole("button", { name: "Inkling-2-Mini (6 quantized uploads merged)" }).click();
-    await expect(page.getByRole("heading", { name: "Inkling-2-Mini (6 quantized uploads merged)" })).toBeVisible();
-    await expect(page.getByText("Claude and I found a dwarf planet candidate")).toBeVisible(); // list stays
-    await shot(page, "story-detail", "large");
-    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Run monitor" }).click();
-    await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
-    await shot(page, "run-monitor", "large");
+    const rail = page.getByRole("navigation", { name: "Main" });
+    await expect(rail.getByRole("button", { name: "Activity" })).toBeVisible();
+    await shot(page, "today", "large");
+    await page.getByRole("button", { name: "Claude and I found a dwarf planet candidate" }).click();
+    await expect(page.getByRole("heading", { name: "Claude and I found a dwarf planet candidate" })).toBeVisible();
+    await expect(page.getByText("The End of Robot Learning and the Last Research Agenda")).toBeVisible(); // list stays
+    await shot(page, "story", "large");
     expect(errors).toEqual([]);
   });
-});
-
-test("story detail", async ({ page }) => {
-  const errors = await open(page);
-  await page.getByRole("button", { name: "The End of Robot Learning and the Last Research Agenda" }).click();
-  await expect(page.getByText("From the source")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Hacker News/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Mark unread" })).toBeVisible();
-  await shot(page, "story-detail");
-  expect(errors).toEqual([]);
-});
-
-test("run monitor and kill switch", async ({ page }) => {
-  const errors = await open(page);
-  await page.getByRole("button", { name: "Open the run monitor" }).click();
-  await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
-  await expect(page.getByRole("progressbar")).toBeVisible();
-  await expect(page.getByRole("rowheader", { name: /Hacker News/ })).toBeVisible();
-  await expect(page.getByText("HTTP 404 - feed moved?").first()).toBeVisible();
-  await expect(page.getByRole("log")).toContainText("Run started");
-  await shot(page, "run-monitor");
-
-  await page.getByRole("button", { name: "Stop run" }).click();
-  await expect(page.getByText("Kill switch is on")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Resume runs" })).toBeVisible();
-  await shot(page, "run-monitor-stopped");
-  await page.getByRole("button", { name: "Resume runs" }).click();
-  await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
-  expect(errors).toEqual([]);
-});
-
-test("glossary and review", async ({ page }) => {
-  const errors = await open(page);
-  await menu(page, "Glossary");
-  await expect(page.getByText("MoE — Mixture of Experts")).toBeVisible();
-  await page.getByRole("textbox", { name: "Search terms" }).fill("lora");
-  await expect(page.getByText("LoRA — Low-Rank Adaptation")).toBeVisible();
-  await expect(page.getByText("MoE — Mixture of Experts")).toHaveCount(0);
-  await shot(page, "glossary");
-
-  await page.getByRole("tab", { name: /Review/ }).click();
-  await expect(page.getByRole("button", { name: "Approve" }).first()).toBeVisible();
-  await shot(page, "glossary-review");
-  await page.getByRole("button", { name: "Approve" }).first().click();
-  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(1);
-  expect(errors).toEqual([]);
-});
-
-test("sources", async ({ page }) => {
-  const errors = await open(page);
-  await menu(page, "Sources");
-  await expect(page.getByText("4 of 5 on", { exact: false })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove My old feed" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove Hacker News" })).toHaveCount(0);
-  await shot(page, "sources");
-
-  await page.getByRole("button", { name: "Add feed" }).click();
-  await page.getByRole("textbox", { name: "Name" }).fill("Test feed");
-  await page.getByRole("textbox", { name: "Feed URL" }).fill("ftp://bad");
-  await page.getByRole("textbox", { name: "Short id" }).fill("test");
-  await page.getByRole("button", { name: "Add feed" }).last().click();
-  await expect(page.getByText("The feed URL must start with http:// or https://.")).toBeVisible();
-  expect(errors).toEqual([]);
-});
-
-test("runs", async ({ page }) => {
-  const errors = await open(page);
-  await menu(page, "Runs");
-  await expect(page.getByRole("heading", { name: "Runs" })).toBeVisible();
-  await expect(page.getByRole("row")).toHaveCount(4); // header + 3 runs
-  await expect(page.getByText("Stopped")).toBeVisible();
-  await shot(page, "runs");
-  expect(errors).toEqual([]);
-});
-
-test("settings", async ({ page }) => {
-  const errors = await open(page);
-  await menu(page, "Settings");
-  await expect(page.getByRole("textbox", { name: "Run every (minutes)" })).toHaveValue("60");
-  await expect(page.getByText("Gemini (summaries)")).toBeVisible();
-  await expect(page.getByText("Not set").first()).toBeVisible();
-  await shot(page, "settings");
-
-  await page.getByRole("textbox", { name: "Run every (minutes)" }).fill("2");
-  await page.getByRole("button", { name: "Save settings" }).click();
-  await expect(page.getByText(/interval_min/)).toBeVisible();
-  expect(errors).toEqual([]);
 });

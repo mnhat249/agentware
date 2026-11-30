@@ -177,7 +177,90 @@ export interface SettingsResult {
   settings: Settings;
 }
 
-export interface Api {
+// --- redesigned reader flow (docs/ui/redesign) -------------------------------------
+
+export type AgentState = "checking" | "waiting" | "paused" | "stopped" | "not_responding" | "starting";
+
+export interface ReaderStatus {
+  state: AgentState;
+  paused?: boolean;
+  step: string | null;
+  next_check_at: string | null;
+  updated_at: string | null;
+  last_result: string | null;
+  offline: boolean;
+}
+
+export interface ReaderCard extends StoryCard {
+  topic: string | null;
+}
+
+export interface Briefing {
+  status: ReaderStatus;
+  summaries: "on" | "off";
+  top: ReaderCard[];
+  stories: ReaderCard[];
+  topic_names: Record<string, string>;
+}
+
+export interface FollowTopic {
+  id: string;
+  name: string;
+  on: boolean;
+}
+
+export interface SetupState {
+  done: boolean;
+  summaries: "on" | "off";
+  topics: FollowTopic[];
+  interval_min: number;
+  notify: boolean;
+}
+
+export interface ActivityView {
+  status: ReaderStatus;
+  now: {
+    items: number;
+    sources_total?: number;
+    sources_ok?: number;
+    sources_failed?: string[];
+    merged?: number;
+    dropped?: number;
+    new_stories?: number;
+    finished?: boolean;
+  };
+  log: string[];
+  history: { started_at: string; result: string; new_stories: number; problems: number }[];
+}
+
+export interface TermMeaning {
+  id: number;
+  term: string;
+  expansion: string | null;
+  meaning: string;
+}
+
+export interface ReaderApi {
+  setup_state(): Promise<SetupState>;
+  finish_setup(topicsOff: string[], intervalMin: number, notify: boolean, start: boolean): Promise<Result & { check?: string | null }>;
+  ensure_agent(): Promise<Result>;
+  status(): Promise<ReaderStatus>;
+  check_now(): Promise<{ check: string; agent_started: boolean }>;
+  stop_agent(): Promise<ReaderStatus>;
+  start_agent_again(): Promise<ReaderStatus>;
+  activity(): Promise<ActivityView>;
+  briefing(topic: string | null): Promise<Briefing>;
+  saved(): Promise<ReaderCard[]>;
+  term(id: number): Promise<TermMeaning | null>;
+  followed_topics(): Promise<{ topics: FollowTopic[]; own: Topic[] }>;
+  set_topic_followed(id: string, on: boolean): Promise<Result>;
+  add_feed(url: string): Promise<Result & { name?: string }>;
+  open_log_folder(): Promise<Result>;
+  open_data_folder(): Promise<Result>;
+  summaries(): Promise<"on" | "off">;
+}
+
+export interface Api extends ReaderApi {
   app_state(): Promise<AppState>;
   filter_options(): Promise<FilterOptions>;
   list_stories(filt: StoryFilter | null, page: number): Promise<StoryPage>;

@@ -9,6 +9,7 @@ import type {
   StoryCard,
   StoryDetail,
   StoryFilter,
+  ReaderStatus,
   SourceView,
   Settings,
   Term,
@@ -51,6 +52,23 @@ let settings: Settings = {
   notify: { max_per_hour: 3, max_per_day: 15, quiet_hours_start: "23:00", quiet_hours_end: "07:00" },
 };
 let paused = false;
+// `?fake&checking` starts with a check running (first briefing); otherwise it has finished.
+let checkTicks = new URLSearchParams(globalThis.location?.search ?? "").has("checking") ? 0 : 99;
+let topicsOff = new Set<string>(["RL"]);
+const TOPIC_NAMES: Record<string, string> = {
+  NLP: "Language models",
+  CV: "Computer vision",
+  "Speech/Audio": "Speech & audio",
+  Generative: "Image & video generation",
+  Multimodal: "Multimodal AI",
+  Robotics: "Robotics",
+  Agents: "AI agents",
+  "AI Safety": "AI safety",
+  ML: "Machine learning",
+  DL: "Deep learning",
+  RL: "Reinforcement learning",
+  "MLOps/Infra": "Tools & infrastructure",
+};
 // `?fake&first` shows the first-run onboarding; plain `?fake` starts on the Feed.
 let onboarded = !new URLSearchParams(globalThis.location?.search ?? "").has("first");
 
@@ -82,8 +100,16 @@ const card = (
 });
 
 const stories: StoryCard[] = [
-  card(1, "hot", "Claude and I found a dwarf planet candidate", ["Hacker News"], [], 5),
-  card(2, "hot", "The End of Robot Learning and the Last Research Agenda", ["Hacker News"], ["Robotics"], 7),
+  card(1, "hot", "Claude and I found a dwarf planet candidate", ["Hacker News"], ["Agents"], 5, {
+    summary_status: "done",
+    pending_reason: null,
+    intro: "An astronomer used an AI assistant to sift survey images and flagged a likely new dwarf planet.",
+  }),
+  card(2, "hot", "The End of Robot Learning and the Last Research Agenda", ["Hacker News"], ["Robotics"], 7, {
+    summary_status: "done",
+    pending_reason: null,
+    intro: "A researcher argues robot learning has hit its limits and proposes what labs should study next.",
+  }),
   card(3, "hot", "TrojanMaxxing: One-shotting VLM backdoors with weight-space programming", ["Hacker News"], ["Multimodal"], 9, { read: true }),
   card(4, "notable", "Supercharging transformer residual connections", ["Google Research", "Bluesky"], [], 30, { saved: true }),
   card(5, "notable", "Crowdsourcing AI Agents to Solve P Equals NP", ["Hacker News"], ["Agents"], 11),
@@ -131,14 +157,13 @@ const progress = (): RunProgress => ({
   probation: 2,
   llm_calls: 3,
   log: [
-    "Run started (run now)",
-    "Hacker News: 29 items in 3.5 s",
-    "Hugging Face: 41 items in 2.1 s",
-    "Google DeepMind: not modified",
-    "My old feed: HTTP 404 - feed moved?",
-    "Dropped \"Free course on LLMs\" (course)",
-    "Merged \"Base-7B-GGUF\" into an existing story (entity key)",
-    "Summarized 5 stories with gemini (1,200 tokens)",
+    "Started checking for news (you pressed Check now)",
+    "Hacker News: 29 posts",
+    "Hugging Face: 41 posts",
+    "My old feed didn't answer — it's retried next time",
+    "Skipped “Free course on LLMs” — a course or tutorial",
+    "“Base-7B-GGUF” was the same story as another one — merged",
+    "Wrote 5 summaries",
   ],
   next_after: 12,
 });
@@ -333,4 +358,116 @@ export const fakeApi: Api = {
     onboarded = true;
     return { ok: true, run: startRun ? "requested" : null, started: startRun };
   },
+
+  // --- reader flow (redesign) ---------------------------------------------------
+  async setup_state() {
+    return {
+      done: onboarded,
+      summaries: "on",
+      topics: Object.entries(TOPIC_NAMES).map(([id, name]) => ({ id, name, on: !topicsOff.has(id) })),
+      interval_min: settings.interval_min,
+      notify: settings.notify.max_per_day > 0,
+    };
+  },
+  async finish_setup(off, intervalMin, notify, start) {
+    topicsOff = new Set(off);
+    settings = { ...settings, interval_min: intervalMin, notify: { ...settings.notify, max_per_day: notify ? 3 : 0 } };
+    onboarded = true;
+    if (start) checkTicks = 0;
+    return { ok: true, check: start ? "requested" : null };
+  },
+  async ensure_agent() {
+    return { ok: true };
+  },
+  async status() {
+    return readerStatus();
+  },
+  async check_now() {
+    checkTicks = 0;
+    return { check: killed ? "killed" : "requested", agent_started: false };
+  },
+  async stop_agent() {
+    killed = true;
+    return readerStatus();
+  },
+  async start_agent_again() {
+    killed = false;
+    return readerStatus();
+  },
+  async activity() {
+    const p = progress();
+    const s = readerStatus();
+    return {
+      status: s,
+      now: {
+        items: Math.min(140, 40 + checkTicks * 25),
+        sources_total: 20,
+        sources_ok: Math.min(19, 5 + checkTicks * 3),
+        sources_failed: ["My old feed"],
+        merged: checkTicks > 2 ? 37 : 0,
+        dropped: checkTicks > 2 ? 18 : 0,
+        new_stories: checkTicks > 2 ? 12 : 0,
+        finished: s.state !== "checking",
+      },
+      log: p.log,
+      history: [
+        { started_at: "2026-11-30T08:00:00+00:00", result: "ok", new_stories: 12, problems: 1 },
+        { started_at: "2026-11-30T07:00:00+00:00", result: "killed", new_stories: 0, problems: 0 },
+      ],
+    };
+  },
+  async briefing(topic) {
+    const pick = stories.filter((s) =>
+      topic ? s.fields.includes(topic) : !s.fields.length || s.fields.some((f) => !topicsOff.has(f)),
+    );
+    const top = pick.filter((s) => s.age_hours < 24).slice(0, 3);
+    const rest = pick.filter((s) => !top.includes(s));
+    const card = (s: StoryCard) => ({ ...s, topic: s.fields[0] ? TOPIC_NAMES[s.fields[0]] ?? s.fields[0] : null });
+    return { status: readerStatus(), summaries: "on", top: top.map(card), stories: rest.map(card), topic_names: TOPIC_NAMES };
+  },
+  async saved() {
+    return stories.filter((s) => s.saved).map((s) => ({ ...s, topic: s.fields[0] ? TOPIC_NAMES[s.fields[0]] ?? null : null }));
+  },
+  async term(id) {
+    const t = terms.find((x) => x.id === id);
+    return t ? { id: t.id, term: t.term, expansion: t.expansion, meaning: t.explanation } : null;
+  },
+  async followed_topics() {
+    return {
+      topics: Object.entries(TOPIC_NAMES).map(([id, name]) => ({ id, name, on: !topicsOff.has(id) })),
+      own: topics,
+    };
+  },
+  async set_topic_followed(id, on) {
+    if (on) topicsOff.delete(id);
+    else topicsOff.add(id);
+    return { ok: true };
+  },
+  async add_feed(url) {
+    if (!/^https?:\/\//.test(url)) return { ok: false, error: "The feed URL must start with http:// or https://." };
+    const name = new URL(url).hostname.replace(/^www\./, "");
+    return this.add_custom_feed(name.replace(/\W+/g, "-"), name, url).then((r) => ({ ...r, name }));
+  },
+  async open_log_folder() {
+    return { ok: true };
+  },
+  async open_data_folder() {
+    return { ok: true };
+  },
+  async summaries() {
+    return "on";
+  },
 };
+
+function readerStatus(): ReaderStatus {
+  checkTicks += 1;
+  const checking = !killed && checkTicks < 10;
+  return {
+    state: killed ? "stopped" : checking ? "checking" : paused ? "paused" : "waiting",
+    step: checking ? (checkTicks < 3 ? "collect" : checkTicks < 6 ? "pipeline" : "summarize") : null,
+    next_check_at: "2026-11-30T14:00:00+00:00",
+    updated_at: "2026-11-30T13:00:00+00:00",
+    last_result: "ok",
+    offline: false,
+  };
+}

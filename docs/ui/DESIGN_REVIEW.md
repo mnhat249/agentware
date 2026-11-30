@@ -1,4 +1,23 @@
-# Design review (S06 A6) — the built window against UX-FLOWS §5
+# Design review — redesigned reader flow (2026-11-30)
+
+Critique of the previous build and the target flow: [`redesign/REDESIGN-PLAN.md`](redesign/REDESIGN-PLAN.md).
+Checked on the new build with the fake bridge: 16 Playwright tests (light and dark, compact and large) with
+axe-core WCAG 2.1 A/AA and a check that engineering words ("pipeline", "serve", "items", "Run monitor"…)
+do not appear on the first briefing, Today, Story, Following and Settings.
+
+Vercel Web Interface Guidelines pass: icon buttons labelled; one `h1` per screen; removing a feed or topic
+asks first and unsaving offers Undo; placeholders end with "…"; loading text ends with "…"; dates through
+`Intl`; reduced motion respected; focus-visible on custom controls. Not applied on purpose: Title Case
+buttons (the app uses Windows sentence case); URL-synced state (a desktop window has no address bar).
+"Stop the agent" has no confirmation by design (Start again undoes it).
+
+Not done: a clear message when a configured key is rejected (UC-R7); start with Windows and the tray (S08);
+no test with a real new user.
+
+---
+
+# Previous review (superseded build, S06 A6)
+
 
 > Rules come from the UI skills used in S06 (impeccable, ui-ux-pro-max, Vercel web-design-guidelines,
 > ux-flow-designer), merged in [`UX-FLOWS.md`](UX-FLOWS.md) §5. Checked on the built app (2026-11-30)

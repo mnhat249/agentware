@@ -70,7 +70,7 @@ The model only returns JSON text. It cannot call tools, open links, write files 
 - Implementation: `src/agentware/agent/status.py` (`StatusWriter`, `StatusTrace`, atomic writes) and `src/agentware/cli.py` (`watch`, `status_line`, `show_status`).
 - `status.json` fields (`StatusSnapshot` in `agent/contracts.py`): `pid`, `run_id`, `state` (`idle` | `running` | `paused` | `killed`), `step`, `source` (the source being fetched), `items`, `llm_calls`, `usage` (per-model request counts), `last_error`, `next_run_at`, `updated_at`.
 - A `running` status not updated for 120 s is shown as "agent not running" (the writer died). Secrets are redacted before anything is written to `status.json`.
-- There is no window UI in this build; monitoring is console-based.
+- **In the window** (`agentware ui`): the status line under the app name says what the agent is doing; **Activity** shows live progress, a plain-language log, history and which sources did not answer. It reads the same `status.json` and traces, copies only chosen fields (never keys) and cannot open a link that is not one of the story's own sources (`src/agentware/ui/`, `app/monitor.py`).
 
 See it yourself (two windows): run `agentware serve` in one and `agentware watch` in the other, or:
 
@@ -83,6 +83,7 @@ agentware status
 ## 3. Kill switch
 
 - **Activate:** `agentware stop` creates the file `<data folder>\STOP` (`src/agentware/safety/killswitch.py`, `KillSwitch.stop`). **Clear:** `agentware resume` deletes it.
+- **In the window:** Activity → **Stop the agent** (one click, no confirmation) creates the same file; **Start the agent again** removes it. While stopped, opening the window does not restart anything. Closing the window does **not** stop the background agent: use Stop, or `agentware stop`.
 - **Every tool call checks it first:** `HttpGateway` and `tools/llm.call` call `KillSwitch.check()` before touching the network; the runner also checks between steps. A tripped switch raises `KillSwitchTriggered`.
 - **In-flight calls are cancelled:** each run starts `KillSwitch.start_watcher`, a thread that polls for the STOP file every 0.5 s. When it appears, the gateway's `close` callback (registered with `on_stop`) closes the shared HTTP client, which aborts requests that are already waiting on the network.
 - **The run ends `killed`:** no digest is written, no toast is sent, `run_end` is still written to the trace with `status: killed`, and `agentware run --once` exits with code 3.

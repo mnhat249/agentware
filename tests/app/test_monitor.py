@@ -127,9 +127,9 @@ def test_progress_rows_counts_and_log(db: sqlite3.Connection, tmp_path: Path) ->
     assert p.sources["bluesky:hf.co"].state == "skipped"
     assert p.dropped == {"course": 1, "off_topic": 1} and p.merged == 1 and p.new_stories == 1
     assert p.probation == 1 and p.llm_calls == 1 and not p.finished
-    assert "Fetched Hacker News · 29 items" in p.log  # friendly source name
-    assert "Dropped “Free course on LLMs” · course" in p.log
-    assert any(line.startswith("AI summary call · gemini") for line in p.log)
+    assert "Hacker News: 29 posts" in p.log  # friendly source name, reader words
+    assert "Skipped “Free course on LLMs” — a course or tutorial" in p.log
+    assert "Wrote 5 summaries" in p.log
     assert "should-never-show" not in json.dumps(p.log)
 
 
@@ -152,7 +152,7 @@ def test_progress_is_incremental_and_ends_killed(db: sqlite3.Connection, tmp_pat
         fh.write(json.dumps({"event": "run_end", "step": "run", "status": "killed"}) + "\n")
     more = monitor.run_progress("r_1", after=first.next_after, progress=first)
     assert more.finished and more.status == "killed"
-    assert more.log[-1] == "Run stopped by kill switch · in-flight requests cancelled"
+    assert more.log[-1] == "Stopped by you — the check ended early"
     assert more.sources["hackernews"].items == 29  # kept from the first read
 
 
