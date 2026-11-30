@@ -34,6 +34,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 14:15 UTC — "Merge everything into dev, run the complete app (API keys, new UI)"
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** merged `origin/dev` `e6d7d85` (S07b new reader flow) into local `dev` with arXiv → `fd97fb4` (only `progress.md` conflicted; both sides kept). Not merged: our duplicate wave 2 (`backup/dev-wave2`, T05-r2, T07, T14). Started `serve` and the new UI from `dev` with `AGENTWARE_HOME=D:\study\vibe sth\agentware-data`. Not pushed.
+- **Incident:** the first `serve` run on the default data dir failed with `database disk image is malformed` (summarize, backup, digest) while still ending `ok`. Evidence: the Claude desktop app is a packaged (MSIX) app and has its own copy of `%LOCALAPPDATA%\Agentware` under `Packages\Claude_*\LocalCache`; the run saw all 242 stories as new, so processes saw different files. Most likely cause (not proven): database/WAL files mixed between the two views. Fix: data dir moved to D: (settings.toml copied; old data left in place, copy kept in the session scratchpad; read marks and old summaries are not carried over).
+- **Tests run:** `ruff format --check` 151 files ok · `ruff check` ok · `mypy src` no issues in 83 files · `pytest -q` 829 passed, 2 skipped · `serve` first run on the new data dir → ok, 511 items, 241 stories, 39 summarized (20 arXiv), 3 toasts, 0 error events, `PRAGMA integrity_check` ok, digest has the arXiv section · UI window open and responding (content not checked visually).
+- **Open issues:** a run that hits database errors still reports `ok`; `main` still has no code; real `serve` traces untracked in the dev worktree.
+- **Next:** keep `serve` running for its second scheduled run (~15:13 UTC); user decides on pushing `dev` and merging into `main`.
+
 ### 2026-11-30 14:03 UTC — arXiv papers section, merged into `dev`, run on real data
 - **Models/agents:** Sonnet 5.5 (main session) · Haiku `test-runner` · Opus `reviewer` (changes 0/3, then approve)
 - **Done:** user chose a separate section. Digest "New arXiv papers" (`digest.arxiv_papers` = 15); 20 of 40 summaries per run kept for papers (`summarize.arxiv_reserved`); review fixes: arXiv pages are never fetched (abstract used), paper-only stories get no HOT/NOTABLE label or toast and stay out of the main list. Commits `436cfd0`, `992cb75`, merged into local `dev` as `af0437c`.
