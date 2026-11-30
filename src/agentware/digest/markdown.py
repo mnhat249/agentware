@@ -2,9 +2,13 @@
 
 Safety rules:
 - Links come only from ``DigestStory.sources``. Any URL-like text inside titles or model
-  text is replaced with ``[link removed]`` (web and model text are untrusted data).
-- Markdown special characters in text are backslash-escaped; source URLs are
-  percent-encoded so ``)``, ``(``, ``<`` and spaces cannot break out of a link.
+  text (schemes, ``www.``, emails, bare domains) is replaced with ``[link removed]``;
+  web and model text are untrusted data.
+- Text is NFKC-normalised and stripped of invisible characters (zero-width, bidi, control)
+  before matching, so ``h<ZWSP>ttps://`` cannot slip through.
+- Markdown special characters (including list and rule markers at line start) are
+  backslash-escaped; source URLs are percent-encoded so ``)``, ``(``, ``<`` and spaces
+  cannot break out of a link.
 """
 
 from __future__ import annotations
@@ -12,6 +16,8 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import time
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -22,32 +28,63 @@ LATEST_NAME = "latest.md"
 LINK_REMOVED = "[link removed]"
 OTHER_GROUP = "Other"
 
-_URL_RE = re.compile(r"(?:https?://|www\.)\S*", re.IGNORECASE)
+_TLDS = (
+    "com|net|org|io|ai|dev|app|co|info|biz|xyz|me|us|uk|de|fr|ru|cn|jp|in|edu|gov|to|ly|sh|tv"
+    "|cc|ws|top|site|online|tech|cloud|pro|club|link|click|page|example|test|eu|ca|au|nl|ch|se"
+)
+# Alternatives in order: any scheme://, dangerous scheme:, www., email, bare domain. Bare
+# domains use a TLD list so "Next.js", "Llama.cpp", "e.g." and "v1.2" are left alone.
+_URL_RE = re.compile(
+    r"(?:[a-z][a-z0-9+.\-]*://\S*"
+    r"|(?:javascript|vbscript|data|file|mailto|tel|sms):\S*"
+    r"|www\.\S*"
+    r"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+    rf"|\b[\w-]+(?:\.[\w-]+)*\.(?:{_TLDS})\b(?::\d+)?(?:/\S*)?)",
+    re.IGNORECASE,
+)
 _SENTINEL = "\x00LR\x00"
 _SPECIAL_RE = re.compile(r"([\\`*_{}\[\]()#+!|<>~])")
+_LINE_START_RE = re.compile(r"^(?:([-=])|(\d+)(\.))")
 _WS_RE = re.compile(r"\s+")
 _URL_ESCAPES = {" ": "%20", "(": "%28", ")": "%29", "<": "%3C", ">": "%3E", "\\": "%5C"}
+_STRIPPED_CATEGORIES = frozenset({"Cc", "Cf", "Co"})
+_REPLACE_TRIES = 3
+_REPLACE_DELAY_S = 0.05
+
+
+def _strip_invisible(text: str) -> str:
+    """Drop control, format (zero-width, bidi) and private-use characters."""
+    return "".join(ch for ch in text if unicodedata.category(ch) not in _STRIPPED_CATEGORIES)
 
 
 def _clean(text: str) -> str:
-    """Strip control characters and collapse whitespace to single spaces."""
-    text = "".join(ch for ch in text if ch in "\n\t" or ord(ch) >= 32)
-    return _WS_RE.sub(" ", text).strip()
+    """NFKC-normalise, collapse whitespace, drop invisible characters."""
+    text = _WS_RE.sub(" ", unicodedata.normalize("NFKC", text))
+    return _strip_invisible(text).strip()
+
+
+def _line_start(match: re.Match[str]) -> str:
+    if match.group(1):
+        return "\\" + match.group(1)
+    return f"{match.group(2)}\\{match.group(3)}"
 
 
 def _safe_text(text: str) -> str:
     """Untrusted text -> one escaped line with URL-like fragments removed."""
     text = _URL_RE.sub(_SENTINEL, _clean(text))
     escaped = _SPECIAL_RE.sub(r"\\\1", text)
+    escaped = _LINE_START_RE.sub(_line_start, escaped)
     return escaped.replace(_SENTINEL, LINK_REMOVED)
 
 
 def _link(source: DigestSource) -> str:
-    name = _safe_text(source.name) or "source"
-    url = source.url.strip()
+    name = _safe_text(source.name)
+    if not name or LINK_REMOVED in name:
+        name = "source"
+    url = _strip_invisible(source.url).strip()
     if not re.match(r"https?://", url, re.IGNORECASE):
         return name  # never emit javascript:, data: and similar schemes
-    encoded = "".join(_URL_ESCAPES.get(ch, ch) for ch in url if ord(ch) >= 32)
+    encoded = "".join(_URL_ESCAPES.get(ch, ch) for ch in url)
     return f"[{name}]({encoded})"
 
 
@@ -133,36 +170,57 @@ def render(inp: DigestInput) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
+def _replace_with_retry(src: Path, dst: Path) -> None:
+    """``os.replace`` retried on PermissionError: Windows viewers and AV briefly lock files."""
+    for attempt in range(_REPLACE_TRIES):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_TRIES - 1:
+                raise
+            time.sleep(_REPLACE_DELAY_S)
+
+
 def _atomic_write(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
-        os.replace(tmp, path)
+        _replace_with_retry(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
 
 
-def _dated_path(out_dir: Path, inp: DigestInput) -> Path:
+def _reserve_dated_path(out_dir: Path, inp: DigestInput) -> Path:
+    """Create an empty dated file with O_EXCL (retrying -2, -3, ...) to claim its name."""
     base = f"digest-{inp.generated_at.strftime('%Y%m%d-%H%M')}"
-    path = out_dir / f"{base}.md"
-    n = 2
-    while path.exists():
-        path = out_dir / f"{base}-{n}.md"
-        n += 1
-    return path
+    n = 1
+    while True:
+        path = out_dir / (f"{base}.md" if n == 1 else f"{base}-{n}.md")
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        except FileExistsError:
+            n += 1
+            continue
+        return path
 
 
 def write(inp: DigestInput, out_dir: Path) -> Path:
-    """Write ``latest.md`` and a dated copy atomically; return the dated copy's path.
+    """Write the dated copy, then ``latest.md`` (last), atomically; return the dated path.
 
     Raises ``OSError`` when the directory cannot be created or written.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     text = render(inp)
-    dated = _dated_path(out_dir, inp)
-    _atomic_write(dated, text)
-    _atomic_write(out_dir / LATEST_NAME, text)
+    dated = _reserve_dated_path(out_dir, inp)
+    try:
+        _atomic_write(dated, text)
+        _atomic_write(out_dir / LATEST_NAME, text)
+    except BaseException:
+        if dated.exists() and dated.stat().st_size == 0:
+            dated.unlink(missing_ok=True)
+        raise
     return dated

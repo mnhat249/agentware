@@ -183,3 +183,114 @@ def test_label_enum_and_none() -> None:
     text = render(inp(story(label=StoryLabel.NONE)))
     assert "### English title" in text
     assert "[NONE]" not in text
+
+
+def _model_text_story(text: str) -> DigestStory:
+    return story(intro=text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "visit evil.com/pwn now",
+        "mail a@evil.com now",
+        "grab ftp://evil.com/x",
+        "see h​ttps://evil.com now",
+        "see h‮ttps://evil.com now",
+        "see ｈｔｔｐｓ://evil.com",
+        "<https://evil.com>",
+        "click javascript:alert(1)",
+        "data:text/html,evil",
+        "EVIL.COM:8080/x",
+    ],
+)
+def test_link_bypass_attempts_removed(text: str) -> None:
+    out = render(inp(_model_text_story(text)))
+    assert "evil" not in out.lower()
+    assert "javascript" not in out.lower()
+    assert "[link removed]" in out
+
+
+def test_normal_words_and_versions_untouched() -> None:
+    text = "Use e.g. Next.js or Llama.cpp v1.2 with gpt-4.5 in Node.js, i.e. fast."
+    out = render(inp(_model_text_story(text)))
+    for piece in ("e.g.", "Next.js", "Llama.cpp", "v1.2", "gpt-4.5", "Node.js", "i.e."):
+        assert piece in out
+    assert "[link removed]" not in out
+
+
+def test_raw_html_stays_literal() -> None:
+    out = render(inp(_model_text_story('<a href="x">hi</a> <img src=y onerror=z>')))
+    unescaped = out.replace("\\<", "")
+    assert "<a" not in unescaped
+    assert "<img" not in unescaped
+    assert r"\<a href" in out
+
+
+def test_line_start_markdown_escaped() -> None:
+    for text, expected in [
+        ("- item", r"\- item"),
+        ("* item", r"\* item"),
+        ("+ item", r"\+ item"),
+        ("1. item", r"1\. item"),
+        ("---", r"\---"),
+        ("===", r"\==="),
+        ("> quote", r"\> quote"),
+    ]:
+        out = render(inp(_model_text_story(text)))
+        assert f"\n{expected}\n" in out
+
+
+def test_source_url_invisible_chars_stripped() -> None:
+    s = story(sources=(DigestSource("N", "https://x.example/a​‮b"),))
+    assert "[N](https://x.example/ab)" in render(inp(s))
+
+
+def test_source_name_that_is_a_domain_falls_back() -> None:
+    s = story(sources=(DigestSource("evil.com", "https://real.example/p"),))
+    out = render(inp(s))
+    assert "evil.com" not in out
+    assert "[source](https://real.example/p)" in out
+
+
+def test_story_with_zero_sources() -> None:
+    out = render(inp(story(sources=())))
+    assert "English title" in out
+    assert "Seen in" not in out
+
+
+def test_replace_retries_on_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    real = os.replace
+    calls = {"n": 0}
+
+    def flaky(src: Path, dst: Path) -> None:
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise PermissionError("locked")
+        real(src, dst)
+
+    monkeypatch.setattr("agentware.digest.markdown.os.replace", flaky)
+    path = write(inp(story()), tmp_path)
+    assert path.read_text(encoding="utf-8")
+    assert (tmp_path / "latest.md").exists()
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_replace_gives_up_after_three_tries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = {"n": 0}
+
+    def locked(*_a: object, **_k: object) -> None:
+        calls["n"] += 1
+        raise PermissionError("locked")
+
+    monkeypatch.setattr("agentware.digest.markdown.os.replace", locked)
+    with pytest.raises(PermissionError):
+        write(inp(story()), tmp_path)
+    assert calls["n"] == 3
+    assert list(tmp_path.iterdir()) == []
