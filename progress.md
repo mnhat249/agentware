@@ -12,12 +12,13 @@
 | Dedupe + junk filter + fields + ranking + retention — S03 | ✅ committed | `9b51a1a` on `s03-pipeline` |
 | Article text (Keenable) + English summaries + glossary — S04 | 🟡 done, live Gemini not verified | branch `s04-summaries`; 306 tests pass; keyless Keenable live OK; no `.env` yet |
 | Build plan (master + 15 session files) | 🟡 draft, waiting for approval | `docs/PLAN.md`, `docs/sessions/` |
-| S06 UX plan + v0 prototypes + app API | 🟡 Part B done, Part A in progress | branch `s06-ui`; 738 tests pass (incl. 39 new); toolkit approved (SDS + pywebview); Feed screen in Figma, Run monitor blocked by the Figma Starter MCP limit; sign-off open |
-| S05 Agent loop: runner, scheduler, `serve`/`watch`/`stories`, digest, notify | ✅ code done | branch `claude/s05-completion-3c4a3e` (on top of `dev` 741a754); 2 scheduled `serve` runs + real trace still to record (🧑); tray = S08 |
+| S06 UX plan + v0 prototypes + app API | ✅ merged into `dev` | app API, UX plan, toolkit (SDS + pywebview), Figma Feed frame; other Figma frames blocked by the Figma Starter MCP limit |
+| S05 Agent loop: runner, scheduler, `serve`/`watch`/`stories`, digest, notify | ✅ code done | merged into `dev`; 2 scheduled `serve` runs + real trace still to record (🧑); tray = S08 |
 | Trace + audit + kill switch + monitoring + egress guardrail | ✅ code done | JSONL traces, `agentware stop` (killed < 2 s, tested), `watch` live status, `safety/egress.py` allowlist |
 | Trap Pack results in `tests/` | 🟡 harness + samples done | `tests/trap_pack/RESULTS.md` (samples 20/20 after the injection-obedience fix); **official inputs not supplied yet** |
-| README / AGENT.md / SAFETY.md | 🟡 README draft | |
+| README / AGENT.md / SAFETY.md | ✅ written in S08 part 1 | README quick start, AGENT.md, SAFETY.md, `.env.example` (on `dev`) |
 | S07 UI build (pywebview + SDS React) | ✅ built, waiting for your review | `agentware ui`; 9 screens incl. Onboarding, compact + large, light + dark; Playwright + axe 20/20; Code Connect blocked by the Figma plan (map in `docs/ui/DESIGN.md`) |
+| S08 part 1: keyring keys (`agentware keys`), PyInstaller exe + smoke, README / AGENT.md / SAFETY.md / `.env.example` | ✅ merged into `dev` | tray / toast buttons / autostart (S08 T01–T02) wait for the S06 toolkit; README setup not timed on a clean account (🧑) |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
 
@@ -100,6 +101,18 @@
 - **Tests run:** `ruff format --check` → 135 files formatted · `ruff check src tests` → All checks passed · `mypy src` → no issues in 74 files · `pytest -q` → 738 passed, 2 skipped (full suite, including the 39 new S06 tests) · `python -m agentware.app demo --term lora` on the real data dir → exit 0, 122 stories / 21 pages, state `no_ai_key`, glossary LoRA + QLoRA (auto-seeded).
 - **Open issues / for you:** v0 cost ≈ $0.94 so far on your v0 account (Feed still generating) — no more generations without your OK; previews need your v0 sign-in; Figma connector not connected and no Figma file yet; use cases + UX-FLOWS §6 questions still need your answers; key status reports set/missing only (not "rejected"); `.env.example` still holds your Gemini key in the working copy (not staged).
 - **Next:** you review the v0 chats → Figma file (connect Figma) → DESIGN_REVIEW → sign-off → toolkit decision → S07.
+
+### 2026-11-30 09:30 UTC — S08 part 1 via the team workflow (plan → prompts → parallel implementers → verify → review → merge)
+- **Models/agents:** Opus 5.5 (lead: plan, prompts, review triage, merges) · Sonnet implementers T03, T04 (parallel worktrees) and docs-writer T05 · Haiku test-runner (verify T03, T04) · Opus reviewers (T03, T04, T05)
+- **Plan:** `.claude/plans/s08-desktop.md` (local): T03 + T04 in wave 1, T05 in wave 2; T01 tray / T02 toast buttons + autostart deferred until the teammate's S06 toolkit decision; T06 demo + submission is the user's. Base branch `s08-desktop` cut from `s05-agent-loop`.
+- **Done:**
+  - **T03** keys in Windows Credential Manager (`keys.py`: env → keyring → repo `.env` → data-dir `.env`; keyring failures never raise) + `agentware keys status|set|clear|test <provider>` (`keys_cli.py`; `test` = one small real request through the gateway → ok / invalid key / quota used up / rate limited / no network / missing). Review found that a pasted key with an invisible character crashed `keys test` and every LLM call → fixed in loop 1 (`set_key` accepts printable ASCII only; probe catches ValueError), plus Groq probe tokens, models read from settings, sticky keyring warning, `run_end` in the trace. Merged `a732548`.
+  - **T04** `packaging/` (one-folder PyInstaller spec, `build.ps1`, `smoke.ps1` with per-step timeouts, README "Using the exe"), `paths.py` frozen-exe defaults, `build` extra in `pyproject.toml`. Merged `c43cff7`.
+  - **T05** README quick start (< 15 min, PowerShell 5.1), commands, keys table with tiers, honest limits; AGENT.md; SAFETY.md (guardrails, live monitoring, kill switch, audit trail, each with file/function evidence and a command); `.env.example`. Review found 4 misleading claims (toast log line, `AGENTWARE_HOME` in `.env`, a prebuilt zip that does not exist, no steps for the official Trap Pack) → fixed in loop 1. Merged `40858b1`.
+- **Files changed:** `src/agentware/{keys.py,keys_cli.py,cli.py,paths.py}`, `tests/{conftest.py,test_keys.py,test_paths_frozen.py}`, `packaging/**`, `pyproject.toml`, `README.md`, `AGENT.md`, `SAFETY.md`, `.env.example`, `progress.md`
+- **Tests run:** after every merge `run-checks.js all` → format/lint/typecheck/test PASS (752 passed, 2 skipped) · exe rebuilt from `s08-desktop` → 53.1 MB folder, 24.3 MB zip, `smoke.ps1` 10/10 PASS, `agentware.exe keys status` reads the real Credential Manager without error · docs: secret grep → none, every link and anchor resolves.
+- **Open issues / for you (🧑):** no real key stored or tested yet (`agentware keys set gemini`, then `agentware keys test gemini`); README not timed on a clean account; 2 small code follow-ups from the T05 review (fallback toast sender gets no trace, so nothing is logged; `agentware summarize` still points to `.env` instead of `keys set`); arXiv is listed as a source in CLAUDE.md §1 but has no collector (S13); with no AI key, HOT stories still toast their raw titles; the T03/T04/T05 worktrees and task branches are kept until you say to delete them; nothing pushed.
+- **Next:** your key + live run → official Trap Pack → `serve` demo trace → push `s08-desktop` / merge into `dev` (approval) → demo video + submission.
 
 ### 2026-11-30 08:10 UTC — Fix: summaries that obey an injection (user approved editing `summarize/`), push
 - **Models/agents:** Opus 5.5 (main session)

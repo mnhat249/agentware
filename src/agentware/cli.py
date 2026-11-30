@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import IO, Any
 
-from agentware import __version__, paths
+from agentware import __version__, keys_cli, paths
 from agentware.agent import runner
 from agentware.agent.contracts import (
     KEY_NEXT_RUN_AT,
@@ -139,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ui = sub.add_parser("ui", help="open the reading window (needs the [ui] extra)")
     ui.add_argument("ui_args", nargs=argparse.REMAINDER, help="--large, --pin, --debug")
+    keys_cli.register(sub)
     return parser
 
 
@@ -187,6 +188,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         from agentware.ui.shell import main as ui_main  # pywebview loads only for the window
 
         return ui_main(args.ui_args)
+    if command == "keys":
+        return keys_cli.handle(args)
     return EXIT_USAGE  # pragma: no cover - argparse rejects unknown commands
 
 

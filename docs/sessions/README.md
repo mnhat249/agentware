@@ -34,9 +34,9 @@ One file per Claude Code session. The master plan is [`../PLAN.md`](../PLAN.md).
 | S03 | [Merge, filter, fields, rank, retention](S03-pipeline.md) | done, committed on `s03-pipeline` (2026-11-30) |
 | S04 | [Article text (Keenable) + English summaries + glossary growth](S04-summaries.md) | done on `s04-summaries` (2026-11-30); live Gemini smoke test pending |
 | S05 | [Agent loop, safety, digest, Trap Pack](S05-agent-loop.md) | code done on `s05-agent-loop` @ `4088b5f` (official Trap Pack, 2 `serve` runs + real trace still open) |
-| S06 | [UI design in Figma + app API](S06-ui-design-figma.md) | Part B (app API) done on `s06-ui`; Part A: UX plan + 3 v0 prototypes done, Figma file + sign-off pending |
-| S07 | [UI build](S07-ui-build.md) | blocked by S06 |
-| S08 | [Desktop integration, packaging, submission](S08-desktop-packaging.md) | not started |
+| S06 | [UI design in Figma + app API](S06-ui-design-figma.md) | done (merged into `dev`): app API, UX plan, v0 prototypes, toolkit decision (SDS + pywebview), Figma Feed frame; other Figma frames blocked by the Figma Starter MCP limit |
+| S07 | [UI build](S07-ui-build.md) | built (merged into `dev`): `agentware ui`, 9 screens, compact + large, light + dark, Playwright + axe 20/20; your review open |
+| S08 | [Desktop integration, packaging, submission](S08-desktop-packaging.md) | part 1 (keys, exe, docs) merged on `s08-desktop` (2026-11-30); tray/toasts/autostart wait for S06 |
 | S09 | [Better summaries (source-specific text, eval)](S09-better-summaries.md) | roadmap |
 | S10 | [Feedback loop](S10-feedback-loop.md) | roadmap |
 | S11 | [Settings and onboarding](S11-settings-onboarding.md) | roadmap |
