@@ -125,7 +125,7 @@ Priorities: **P1** = biggest value per effort, do first. Budgets assume the free
 
 ## 7. Waves and tasks (non-overlapping `owns`)
 
-> For two people, use the split in §10 instead of this single-team order.
+> For two people, use the split in §10 and the per-person files in [`depth/`](depth/) instead of this single-team order.
 
 | Wave | ID | Task | Model | Owns |
 |---|---|---|---|---|

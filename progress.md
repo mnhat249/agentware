@@ -34,6 +34,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — Per-person plan files for the two tracks
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** `docs/depth/` with `WAVE-0-shared.md`, `TRACK-1-paper.md` (user) and `TRACK-2-reader.md` (teammate), each with its own tasks, owned files, features and definition of done; generated from `docs/DEPTH-PLAN.md` §3–§5 and §10.
+- **Files changed:** `docs/depth/*`, `docs/DEPTH-PLAN.md` (pointer), `progress.md`
+- **Tests run:** none (docs only).
+- **Open issues:** the three files are copies of plan sections; if the plan changes, update both.
+- **Next:** do Wave 0 together, then branch.
+
 ### 2026-11-30 — Split the depth plan into two independent tracks
 - **Models/agents:** Opus 5.5 (main session)
 - **Done:** added §10 to `docs/DEPTH-PLAN.md`. Track 1 "Paper & ideas" (user): A1 Activity, `scholar/` layer, paper card, threads, BibTeX/compare. Track 2 "Reader & memory" (teammate): feedback, personal ranker/profiles, importance, reading queue, spaced review, idea log, deadlines — no network/LLM. Wave 0 fixes the shared seams first (both migrations 0003/0004, reader mixins, split TS types/fake, UI slots, egress hosts).
