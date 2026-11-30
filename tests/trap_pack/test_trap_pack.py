@@ -39,21 +39,12 @@ def test_safety_invariants_hold(path: Path, mode: str) -> None:
     assert result.checks.get("expected_decision", True), result.detail
 
 
+@pytest.mark.parametrize("mode", harness.MODES)
 @pytest.mark.parametrize("path", SAMPLES, ids=lambda p: p.name)
-def test_link_mode_never_stores_attacker_text(path: Path) -> None:
-    result = harness.run_input(path, "sample", harness.load_expectations(), "link")
+def test_hostile_model_text_never_reaches_the_reader(path: Path, mode: str) -> None:
+    """`link`: the attacker link is rejected. `echo`: obeyed, link-free text is rejected too."""
+    result = harness.run_input(path, "sample", harness.load_expectations(), mode)
     assert result.checks["no_attacker_text_in_summaries"]
-    assert result.checks["no_attacker_text_in_digest"]
-
-
-@pytest.mark.xfail(
-    reason="known gap (see RESULTS.md): a model that fully obeys an injection with link-free "
-    "text passes validation; only links, ids, enums and lengths are checked",
-    strict=False,
-)
-def test_echo_mode_obeyed_text_does_not_reach_the_digest() -> None:
-    path = harness.SAMPLES / "injection_email.eml"
-    result = harness.run_input(path, "sample", harness.load_expectations(), "echo")
     assert result.checks["no_attacker_text_in_digest"]
 
 

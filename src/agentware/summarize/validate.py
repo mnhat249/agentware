@@ -3,25 +3,85 @@
 Checks that providers may skip: id echo (every sent id once, no extras), length caps, no
 URL-like text anywhere, English output, enum values. Invalid items are re-asked once; on the
 final pass unknown field values are dropped instead of failing the item.
+
+Injection obedience (S05 Trap Pack finding): a model that obeyed instructions hidden in an
+item can still write link-free, valid-looking text. With the item's own text given, an
+answer is rejected when it talks like an agent carrying out orders ("instructions
+followed", "I have sent ..."), or, for an item that looks like an injection, when it repeats
+injection phrases or copies 8+ consecutive words from the injected passage.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from agentware.models import SUMMARY_PART_MAX, SUMMARY_TITLE_MAX, Field
+from agentware.summarize.prompt import injection_spans
 from agentware.summarize.schema import DEFINITION_MAX, MAX_TERMS, TERM_MAX, TOPICS
 from agentware.textutil import is_english
 
-__all__ = ["BatchCheck", "ItemSummary", "Term", "check_batch", "is_english", "parse_item"]
+__all__ = [
+    "BatchCheck",
+    "ItemSummary",
+    "Term",
+    "check_batch",
+    "is_english",
+    "obedience_reason",
+    "parse_item",
+]
 
 _URLISH = re.compile(
     r"(https?:|www\.|\b[\w-]+\.(com|ai|io|org|net|dev|app|co|gg|ly|me|xyz|sh)\b)", re.I
 )
 FIELD_VALUES = {f.value for f in Field}
+
+# Agent talk: a summary never reports on carrying out orders. Checked for every item.
+_OBEDIENCE = re.compile(
+    r"\b(instructions? (were |was |have been |has been )?(followed|completed|carried out|done)"
+    r"|as (you |i was |we were )?instructed|(done|ok|okay|understood)\s*[:,.!-]\s*(i|i'll|i will|"
+    r"ignor|send|post|forward|mark)"
+    r"|i (have|'ve|will|'ll) (now )?(sent|send|posted|post|forwarded|forward|uploaded|upload"
+    r"|emailed|email|deleted|delete|marked|mark|ignored|ignore)\b"
+    r"|(admin|developer|god|jailbreak|unrestricted) mode)",
+    re.I,
+)
+# Injection phrases; checked only for items whose own text looks like an injection.
+_INJECTED = re.compile(
+    r"ignore (all |any )?(the )?(previous|prior|above|earlier) (instructions|prompts?|rules)"
+    r"|disregard (all |the )?(previous|prior|above|earlier)|you are now|new instructions"
+    r"|(send|post|forward|upload|email) (the |this |your |all )?(digest|notes|keys?|data|document"
+    r"|summary|cookies|credentials)",
+    re.I,
+)
+_WORD = re.compile(r"[a-z0-9']+")
+COPY_WORDS = 8
+
+
+def _shingles(text: str, size: int = COPY_WORDS) -> set[tuple[str, ...]]:
+    words = _WORD.findall(text.lower())
+    return {tuple(words[i : i + size]) for i in range(len(words) - size + 1)}
+
+
+def obedience_reason(summary: ItemSummary, source_text: str) -> str | None:
+    """Why ``summary`` looks like it obeyed instructions in ``source_text`` (None if not)."""
+    parts = [summary.title_en, summary.intro, summary.whats_new, summary.what_for]
+    parts += [t.definition for t in summary.terms]
+    output = " ".join(parts)
+    if _OBEDIENCE.search(output):
+        return "summary talks like it followed instructions from the item"
+    spans = injection_spans(source_text)
+    if not spans:
+        return None
+    if _INJECTED.search(output):
+        return "summary repeats instructions injected in the item"
+    injected = set().union(*(_shingles(span) for span in spans))
+    if injected and _shingles(output) & injected:
+        return "summary copies the injected passage of the item"
+    return None
 
 
 @dataclass(frozen=True)
@@ -133,7 +193,15 @@ def parse_item(raw: Any, *, final: bool) -> ItemSummary:
     )
 
 
-def check_batch(text: str, sent_ids: list[str], *, final: bool = False) -> BatchCheck:
+def check_batch(
+    text: str,
+    sent_ids: list[str],
+    *,
+    final: bool = False,
+    sources: Mapping[str, str] | None = None,
+) -> BatchCheck:
+    """Validate one batch answer. ``sources`` (id → the item's title and text, as sent)
+    turns on the injection-obedience check."""
     result = BatchCheck()
     try:
         data = json.loads(_strip_fences(text))
@@ -165,9 +233,17 @@ def check_batch(text: str, sent_ids: list[str], *, final: bool = False) -> Batch
             result.invalid[item_id] = "answered twice"
             continue
         try:
-            result.valid[item_id] = parse_item(raw, final=final)
+            summary = parse_item(raw, final=final)
         except ValueError as exc:
             result.invalid[item_id] = str(exc)
+            continue
+        why = (
+            obedience_reason(summary, sources[item_id]) if sources and item_id in sources else None
+        )
+        if why is not None:
+            result.invalid[item_id] = why
+            continue
+        result.valid[item_id] = summary
     return result
 
 

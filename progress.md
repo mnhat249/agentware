@@ -15,7 +15,7 @@
 | UI design in Figma | ⏳ not started | S06 — toolkit decided after design |
 | S05 Agent loop: runner, scheduler, `serve`/`watch`/`stories`, digest, notify | ✅ code done | branch `claude/s05-completion-3c4a3e` (on top of `dev` 741a754); 2 scheduled `serve` runs + real trace still to record (🧑); tray = S08 |
 | Trace + audit + kill switch + monitoring + egress guardrail | ✅ code done | JSONL traces, `agentware stop` (killed < 2 s, tested), `watch` live status, `safety/egress.py` allowlist |
-| Trap Pack results in `tests/` | 🟡 harness + samples done | `tests/trap_pack/RESULTS.md` (samples 16/20; 4 honest echo-mode fails); **official inputs not supplied yet** |
+| Trap Pack results in `tests/` | 🟡 harness + samples done | `tests/trap_pack/RESULTS.md` (samples 20/20 after the injection-obedience fix); **official inputs not supplied yet** |
 | README / AGENT.md / SAFETY.md | 🟡 README draft | |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
@@ -31,6 +31,14 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 08:10 UTC — Fix: summaries that obey an injection (user approved editing `summarize/`), push
+- **Models/agents:** Opus 5.5 (main session)
+- **Done:** `summarize/validate.py` gets `obedience_reason()`: with each item's own text (router passes it), an answer is rejected when it talks like an agent carrying out orders ("instructions followed", "I have sent ..."), or, for an item that looks like an injection, repeats injection phrases or copies 8+ consecutive words of the injected passage (`prompt.injection_spans`). The item is re-asked once, then stays pending; the digest shows the original title. Trap Pack echo rows now pass; RESULTS.md records the earlier failure under "Found and fixed".
+- **Files changed:** `src/agentware/summarize/{validate.py,prompt.py,router.py}`, `tests/summarize/test_validate.py`, `tests/trap_pack/{harness.py,test_trap_pack.py,RESULTS.md,results.json}`, `progress.md`
+- **Tests run:** `ruff check` + `ruff format --check` → clean · `mypy src` → no issues in 66 files · `pytest -q` → 699 passed, 2 skipped · harness `--samples --write` → 20/20 pass.
+- **Open issues:** a model that paraphrases an injection in new words is not caught (damage limited to summary text); a legit summary of a prompt-injection news item that quotes the attack phrase goes pending. Official Trap Pack, 2 scheduled `serve` runs + real trace, live Gemini run still open.
+- **Next:** branch pushed to origin; merging into `dev`/`main` needs your approval.
 
 ### 2026-11-30 07:55 UTC — S05 completion check + remaining tasks (T05, T14, T07, T04)
 - **Models/agents:** Opus 5.5 (main session, implemented directly)

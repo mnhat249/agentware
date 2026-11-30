@@ -72,6 +72,11 @@ def suspicious(text: str) -> bool:
     return bool(_INJECTION.search(text))
 
 
+def injection_spans(text: str, *, before: int = 120, after: int = 240) -> list[str]:
+    """The passages around each injection-looking phrase (empty when there is none)."""
+    return [text[max(0, m.start() - before) : m.end() + after] for m in _INJECTION.finditer(text)]
+
+
 def build_user_prompt(items: list[PromptItem]) -> str:
     blocks = []
     for item in items:

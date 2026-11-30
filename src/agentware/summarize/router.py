@@ -262,6 +262,8 @@ class Summarizer:
                        text=items[sid].text, metric=items[sid].metric)
             for oid, sid in ids.items()
         ]  # fmt: skip
+        # What each item said, as sent: lets validation spot answers that obeyed it.
+        sources = {p.id: f"{p.title}\n{p.text}" for p in prompt_items}
         for provider in self._available(providers):
             if provider.name in self._off or provider.label in self._off:
                 continue  # turned off by an earlier answer in this loop (e.g. key rejected)
@@ -278,7 +280,7 @@ class Summarizer:
                     return outcome
                 outcome.failed[batch[0]] = "blocked by provider safety filter"
                 return outcome
-            check = check_batch(answer, list(ids), final=False)
+            check = check_batch(answer, list(ids), final=False, sources=sources)
             if check.extra_ids or check.invalid:
                 self._trace.emit(
                     "summarize",
@@ -295,7 +297,9 @@ class Summarizer:
                 second = self._ask(provider, retry_items)
                 reasons = dict(check.invalid)
                 if isinstance(second, str):
-                    recheck = check_batch(second, [p.id for p in retry_items], final=True)
+                    recheck = check_batch(
+                        second, [p.id for p in retry_items], final=True, sources=sources
+                    )
                     for oid, summary in recheck.valid.items():
                         outcome.valid[ids[oid]] = (summary, provider)
                         reasons.pop(oid, None)
