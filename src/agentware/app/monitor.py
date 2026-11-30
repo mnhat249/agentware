@@ -28,6 +28,7 @@ from agentware.store import connect, repo
 from agentware.timeutil import utcnow
 
 MAX_LOG_LINES = 400
+MAX_UPDATES = 500
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,15 @@ class SourceRow:
     ms: int | None = None
 
 
+@dataclass(frozen=True)
+class NewArticle:
+    """A story that this run created, and the source whose item started it."""
+
+    source_id: str
+    story_id: int
+    title: str
+
+
 @dataclass
 class RunProgress:
     run_id: str
@@ -66,6 +76,7 @@ class RunProgress:
     probation: int = 0
     llm_calls: int = 0
     log: list[str] = field(default_factory=list)
+    updates: list[NewArticle] = field(default_factory=list)  # new stories, oldest first
     next_after: int = 0  # pass back as ``after`` to get only new events
 
 
@@ -237,6 +248,9 @@ def _apply(out: RunProgress, e: dict[str, Any], names: dict[str, str]) -> None:
         line = f"“{title}” was the same story as another one — merged"
     elif event == "decision" and decision == "new_story":
         out.new_stories += 1
+        story_id = e.get("story")
+        if source and isinstance(story_id, int) and len(out.updates) < MAX_UPDATES:
+            out.updates.append(NewArticle(str(source), story_id, str(e.get("title") or "")[:80]))
     elif event == "decision" and decision == "probation":
         out.probation += 1
     elif event == "llm_call":

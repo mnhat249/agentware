@@ -125,7 +125,7 @@ export default function App() {
   } else if (screen.name === "following") {
     body = <Following key={screen.termId ?? "all"} termId={screen.termId} />;
   } else if (screen.name === "activity") {
-    body = <Activity />;
+    body = <Activity onOpen={openStory} />;
   } else {
     body = (
       <SettingsPage

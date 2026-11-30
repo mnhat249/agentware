@@ -34,6 +34,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — DEPTH-PLAN Track 1, part 1: A1 Activity "What came in"
+- **Models/agents:** Sonnet (direct, no orchestrate workflow, as asked)
+- **Done:** Activity page now lists, per source, the new stories of the current/last check (titles open the story) plus an "Also checked … nothing new" line; the log lines are gone from the Activity payload (they stay in `run_progress` and the trace). Not done: Wave 0 seams (§10.1, a joint step with the teammate) and Track 1 tasks 2-5.
+- **Files:** `src/agentware/app/monitor.py` (`NewArticle`, `RunProgress.updates`), `src/agentware/ui/reader.py` (`activity()` + `_updates`), `ui/web/src/{types.ts,fake.ts,App.tsx,screens/Activity.tsx}`, `tests/app/test_monitor.py`, `tests/ui/test_reader.py`.
+- **Tests:** ruff check/format clean, mypy clean, pytest 830 passed / 2 skipped.
+- **Also run:** `npm run typecheck` OK, `npm run build` (static bundle rebuilt), Playwright 16/16 incl. new "What came in" asserts; activity screenshots refreshed.
+- **Next:** Wave 0 seams with the teammate, then the `scholar/` layer.
+
 ### 2026-11-30 — Split the depth plan into two independent tracks
 - **Models/agents:** Opus 5.5 (main session)
 - **Done:** added §10 to `docs/DEPTH-PLAN.md`. Track 1 "Paper & ideas" (user): A1 Activity, `scholar/` layer, paper card, threads, BibTeX/compare. Track 2 "Reader & memory" (teammate): feedback, personal ranker/profiles, importance, reading queue, spaced review, idea log, deadlines — no network/LLM. Wave 0 fixes the shared seams first (both migrations 0003/0004, reader mixins, split TS types/fake, UI slots, egress hosts).

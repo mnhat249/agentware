@@ -37,6 +37,8 @@ KEY_TOPICS_OFF = "ui.topics_off"  # Field values the reader turned off
 TOP_STORIES = 3
 TOP_WINDOW_HOURS = 24
 MAX_STORIES = 400
+UPDATES_PER_SOURCE = 10
+TITLE_MAX = 80
 
 TOPIC_NAMES: dict[Field, str] = {
     Field.NLP: "Language models",
@@ -229,11 +231,12 @@ class ReaderBridge(Bridge):
         return self.status()
 
     def activity(self) -> JsonDict:
-        """Activity page: now (counts of the current or last check), plain log, history."""
+        """Activity page: now (counts of the current or last check), what came in per source,
+        history. The plain log lines stay in the run monitor and the trace files."""
         status = self.status()
         st = self._status()
         now: JsonDict = {"items": st.items}
-        log: list[str] = []
+        updates: list[JsonDict] = []
         if st.run_id:
             p = self.run_progress(st.run_id)
             sources = p["sources"]
@@ -246,7 +249,7 @@ class ReaderBridge(Bridge):
                 "new_stories": p["new_stories"],
                 "finished": p["finished"],
             }
-            log = p["log"][-60:]
+            updates = self._updates(p)
         history = [
             {
                 "started_at": jsonable(r.started_at),
@@ -256,7 +259,38 @@ class ReaderBridge(Bridge):
             }
             for r in monitor.list_runs(limit=12)
         ]
-        return {"status": status, "now": now, "log": log, "history": history}
+        return {"status": status, "now": now, "updates": updates, "history": history}
+
+    def _updates(self, progress: JsonDict) -> list[JsonDict]:
+        """Per source of the current or last check: posts fetched and the new stories it
+        brought (titles from the store; deleted stories are skipped). Sources with new
+        stories come first."""
+        by_source: dict[str, list[JsonDict]] = {}
+        with closing(self._connect()) as conn:
+            for u in progress.get("updates", []):
+                story = repo.get_story(conn, u["story_id"])
+                if story is None:
+                    continue
+                summary = repo.get_summary(conn, story.id or 0)
+                title = (summary.title_en if summary and summary.title_en else story.title) or ""
+                by_source.setdefault(u["source_id"], []).append(
+                    {"id": story.id, "title": " ".join(title.split())[:TITLE_MAX]}
+                )
+        rows: list[JsonDict] = []
+        for s in progress["sources"]:
+            new = by_source.get(s["source_id"], [])
+            rows.append(
+                {
+                    "source_id": s["source_id"],
+                    "source": s["name"],
+                    "state": s["state"],
+                    "fetched": s["items"],
+                    "new": new[:UPDATES_PER_SOURCE],
+                    "more": max(0, len(new) - UPDATES_PER_SOURCE),
+                }
+            )
+        rows.sort(key=lambda r: (-(len(r["new"]) + r["more"]), r["source"].lower()))
+        return rows
 
     # --- briefing (UC-R2) ------------------------------------------------------------
 

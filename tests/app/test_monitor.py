@@ -71,7 +71,14 @@ EVENTS = [
         "layer": "entity_key",
         "title": "Base-7B-GGUF",
     },
-    {"event": "decision", "step": "pipeline", "decision": "new_story", "title": "x"},
+    {
+        "event": "decision",
+        "step": "pipeline",
+        "decision": "new_story",
+        "source": "hackernews",
+        "story": 7,
+        "title": "x",
+    },
     {"event": "decision", "step": "pipeline", "decision": "probation", "item": 3},
     {
         "event": "llm_call",
@@ -129,6 +136,7 @@ def test_progress_rows_counts_and_log(db: sqlite3.Connection, tmp_path: Path) ->
     assert p.probation == 1 and p.llm_calls == 1 and not p.finished
     assert "Hacker News: 29 posts" in p.log  # friendly source name, reader words
     assert "Skipped “Free course on LLMs” — a course or tutorial" in p.log
+    assert [(u.source_id, u.story_id, u.title) for u in p.updates] == [("hackernews", 7, "x")]
     assert "Wrote 5 summaries" in p.log
     assert "should-never-show" not in json.dumps(p.log)
 

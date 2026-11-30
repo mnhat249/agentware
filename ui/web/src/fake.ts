@@ -395,7 +395,6 @@ export const fakeApi: Api = {
     return readerStatus();
   },
   async activity() {
-    const p = progress();
     const s = readerStatus();
     return {
       status: s,
@@ -409,7 +408,12 @@ export const fakeApi: Api = {
         new_stories: checkTicks > 2 ? 12 : 0,
         finished: s.state !== "checking",
       },
-      log: p.log,
+      updates: [
+        { source_id: "arxiv", source: "arXiv", state: "ok", fetched: 100, new: [{ id: stories[0].id, title: stories[0].title }, { id: stories[1].id, title: stories[1].title }, { id: stories[2].id, title: stories[2].title }], more: 0 },
+        { source_id: "hackernews", source: "Hacker News", state: "ok", fetched: 30, new: [{ id: stories[3].id, title: stories[3].title }], more: 0 },
+        { source_id: "rss:deepmind", source: "Google DeepMind", state: s.state === "checking" ? "running" : "ok", fetched: 12, new: [], more: 0 },
+        { source_id: "rss:custom:old", source: "My old feed", state: "error", fetched: 0, new: [], more: 0 },
+      ],
       history: [
         { started_at: "2026-11-30T08:00:00+00:00", result: "ok", new_stories: 12, problems: 1 },
         { started_at: "2026-11-30T07:00:00+00:00", result: "killed", new_stories: 0, problems: 0 },

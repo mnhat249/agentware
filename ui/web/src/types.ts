@@ -217,6 +217,16 @@ export interface SetupState {
   notify: boolean;
 }
 
+/** What one source brought in the current or last check. */
+export interface ActivityUpdate {
+  source_id: string;
+  source: string;
+  state: "running" | "ok" | "error" | "skipped" | string;
+  fetched: number;
+  new: { id: number; title: string }[];
+  more: number;
+}
+
 export interface ActivityView {
   status: ReaderStatus;
   now: {
@@ -229,7 +239,7 @@ export interface ActivityView {
     new_stories?: number;
     finished?: boolean;
   };
-  log: string[];
+  updates: ActivityUpdate[];
   history: { started_at: string; result: string; new_stories: number; problems: number }[];
 }
 

@@ -129,6 +129,8 @@ test("activity: stop the agent and start it again", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
   await expect(page.getByText(/This is the kill switch/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Open the log folder" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What came in" })).toBeVisible();
+  await expect(page.getByText(/Also checked: .*nothing new/)).toBeVisible();
   await shot(page, "activity");
   await page.getByRole("button", { name: "Stop the agent" }).click();
   await expect(page.getByRole("button", { name: "Start the agent again" })).toBeVisible();
