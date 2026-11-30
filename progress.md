@@ -34,6 +34,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — Feature-depth review + plan (plan only, no code)
+- **Models/agents:** Opus 5.5 (review, plan) / 4 research subagents + 1 report writer (deep-research)
+- **Done:** branch `claude/app-review-feature-depth-ddebf9` fast-forwarded to `dev` @ `7f98c8a`. Reviewed the app and S09–S15; researched discovery tools, reading aids, researcher workflows and free scholarly APIs. Wrote `docs/DEPTH-PLAN.md`: 6 depth levels, `scholar/` metadata layer (Semantic Scholar, HF, arXiv, OpenAlex fallback), features F1–F24, amendments to S09–S15, new S16–S18, waves. Side mission planned as task A1 (Activity shows "What came in" per source instead of log lines) — not implemented, per the user.
+- **Files changed:** `docs/DEPTH-PLAN.md`, `docs/reports/Deep features for paper readers.md`, `docs/research_notes/Deep features for paper readers/*.md` (4), `progress.md`
+- **Tests run:** none (docs only).
+- **Open issues:** research notes use search snippets for some claims (flagged in each note); S2 keyless pool is unreliable. Nothing committed.
+- **Next:** 🧑 approve the plan; decide whether A1 runs before the 18:00 UTC freeze.
+
 ### 2026-11-30 14:27 UTC — Push `dev` (user approved)
 - **Models/agents:** Sonnet 5.5 (main session)
 - **Done:** pushed `origin/dev` `e6d7d85` → `d8a5d40` (fast-forward, 7 commits: arXiv, S07b merge, traces, progress).
