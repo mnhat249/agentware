@@ -29,6 +29,11 @@ from agentware.trace.writer import TraceSink
 USER_AGENT = f"Agentware/{__version__} (+https://github.com/mnhat249/agentware)"
 PERMANENT_REDIRECTS = frozenset({301, 308})
 ERROR_BODY_SNIPPET = 500
+POST_ERROR_BODY = 16_384  # LLM error bodies carry quota details we need to classify
+# Guardrail: the agent may only POST to these APIs (summaries and article text).
+POST_ALLOWED_HOSTS = frozenset(
+    {"generativelanguage.googleapis.com", "api.groq.com", "api.keenable.ai"}
+)
 
 
 # --- results and errors -------------------------------------------------------------
@@ -115,6 +120,10 @@ class NetworkError(HttpError):
     pass
 
 
+class GuardrailViolation(HttpError):
+    """A request the agent is not allowed to make (e.g. POST to an unknown host)."""
+
+
 @dataclass
 class _Attempt:
     """Outcome of one try: a result, or an error plus whether to try again."""
@@ -196,7 +205,75 @@ class HttpGateway:
         Raises :class:`KillSwitchTriggered` or a subclass of :class:`HttpError`.
         """
         full_url = str(httpx.URL(url, params=dict(params) if params else None))
+        result = self._request(
+            "GET",
+            full_url,
+            source=source,
+            step=step,
+            headers=headers,
+            conditional=conditional,
+        )
+        return result
+
+    def post(
+        self,
+        url: str,
+        *,
+        source: str,
+        json_body: Any,
+        headers: Mapping[str, str] | None = None,
+        step: str = "summarize",
+        timeout_s: float | None = None,
+    ) -> HttpResponse:
+        """POST JSON to an allowlisted API host (Gemini, Groq, Keenable only).
+
+        Retries 5xx/408/timeouts; a 429 or 4xx is raised at once as :class:`HttpStatusError`
+        with the full error body, so the caller (LLM router, Keenable client) decides.
+        Request bodies and headers are never written to the trace.
+        """
+        host = (httpx.URL(url).host or "").lower()
+        if host not in POST_ALLOWED_HOSTS:
+            violation = GuardrailViolation(f"POST to {host or url} is not allowed", url=url)
+            if self._trace is not None:
+                self._trace.emit(
+                    step,
+                    "error",
+                    error="GuardrailViolation",
+                    source=source,
+                    message=str(violation),
+                )
+            raise violation
+        result = self._request(
+            "POST",
+            url,
+            source=source,
+            step=step,
+            headers=headers,
+            conditional=False,
+            json_body=json_body,
+            raw_429=True,
+            body_limit=POST_ERROR_BODY,
+            timeout_s=timeout_s,
+        )
+        assert isinstance(result, HttpResponse)
+        return result
+
+    def _request(
+        self,
+        method: str,
+        full_url: str,
+        *,
+        source: str,
+        step: str,
+        headers: Mapping[str, str] | None,
+        conditional: bool,
+        json_body: Any = None,
+        raw_429: bool = False,
+        body_limit: int = ERROR_BODY_SNIPPET,
+        timeout_s: float | None = None,
+    ) -> HttpResponse | NotModified:
         started = time.monotonic()
+        tool = f"http.{method.lower()}"
         request_headers = dict(headers or {})
         if conditional and self._cache is not None:
             request_headers.update(self._cache.validators(full_url))
@@ -207,14 +284,22 @@ class HttpGateway:
             for attempt in range(self._retries + 1):
                 self._killswitch.check()
                 attempts = attempt + 1
-                outcome = self._attempt(full_url, request_headers)
+                outcome = self._attempt(
+                    full_url,
+                    request_headers,
+                    method=method,
+                    json_body=json_body,
+                    raw_429=raw_429,
+                    body_limit=body_limit,
+                    timeout_s=timeout_s,
+                )
                 if outcome.result is not None or not outcome.retry:
                     break
                 if attempt == self._retries:
                     break
                 self._sleep(self._delay(attempt, outcome.retry_after_s))
         except KillSwitchTriggered as exc:
-            self._emit(source, step, full_url, conditional, attempts, started, error=exc)
+            self._emit(source, step, full_url, conditional, attempts, started, error=exc, tool=tool)
             raise
 
         if outcome.result is not None:
@@ -240,7 +325,9 @@ class HttpGateway:
                 )
                 if conditional and self._cache is not None:
                     self._cache.remember(full_url, result.headers)
-            self._emit(source, step, full_url, conditional, attempts, started, result=result)
+            self._emit(
+                source, step, full_url, conditional, attempts, started, result=result, tool=tool
+            )
             return result
 
         error = outcome.error or NetworkError("request failed", url=full_url)
@@ -254,25 +341,43 @@ class HttpGateway:
             error=error,
             status=outcome.status,
             redirects=outcome.redirects,
+            tool=tool,
         )
         raise error
 
     # --- internals ------------------------------------------------------------------
 
-    def _attempt(self, url: str, headers: Mapping[str, str]) -> _Attempt:
+    def _attempt(
+        self,
+        url: str,
+        headers: Mapping[str, str],
+        *,
+        method: str = "GET",
+        json_body: Any = None,
+        raw_429: bool = False,
+        body_limit: int = ERROR_BODY_SNIPPET,
+        timeout_s: float | None = None,
+    ) -> _Attempt:
         if self._closed:
             self._killswitch.check()
             return _Attempt(error=NetworkError("HTTP client is closed", url=url))
+        extra: dict[str, Any] = {}
+        if json_body is not None:
+            extra["json"] = json_body
+        if timeout_s is not None:
+            extra["timeout"] = httpx.Timeout(timeout_s)
         try:
-            with self._client.stream("GET", url, headers=headers) as resp:
+            with self._client.stream(method, url, headers=headers, **extra) as resp:
                 redirects = _redirects(resp)
                 status = resp.status_code
                 if status == 304:
                     return _Attempt(result=NotModified(url=url, attempts=0, elapsed_ms=0))
                 if 200 <= status < 300:
                     return _Attempt(result=self._read(url, resp, redirects), status=status)
-                body = _read_limited(resp, ERROR_BODY_SNIPPET)
-                return self._classify_status(url, status, resp.headers, body, redirects)
+                body = _read_limited(resp, body_limit)
+                return self._classify_status(
+                    url, status, resp.headers, body, redirects, raw_429=raw_429
+                )
         except KillSwitchTriggered:
             raise
         except httpx.TooManyRedirects:
@@ -301,7 +406,17 @@ class HttpGateway:
         headers: httpx.Headers,
         body: str,
         redirects: list[Redirect],
+        *,
+        raw_429: bool = False,
     ) -> _Attempt:
+        if status == 429 and raw_429:
+            return _Attempt(
+                error=HttpStatusError(
+                    status, url=url, body=body, headers={k.lower(): v for k, v in headers.items()}
+                ),
+                status=status,
+                redirects=redirects,
+            )
         if status == 429:
             retry_after = _parse_retry_after(headers.get("retry-after"), self._clock())
             if retry_after is not None and retry_after > self._max_retry_after_s:
@@ -389,6 +504,7 @@ class HttpGateway:
         error: BaseException | None = None,
         status: int | None = None,
         redirects: list[Redirect] | None = None,
+        tool: str = "http.get",
     ) -> None:
         if self._trace is None:
             return
@@ -414,7 +530,7 @@ class HttpGateway:
         self._trace.emit(
             step,
             "tool_call",
-            tool="http.get",
+            tool=tool,
             source=source,
             input={"url": url, "conditional": conditional},
             output=output,

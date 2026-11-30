@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -12,6 +13,7 @@ from agentware.models import (
     DropReason,
     Field,
     FieldsSource,
+    GlossaryTerm,
     RawItem,
     RunRecord,
     RunStatus,
@@ -22,6 +24,7 @@ from agentware.models import (
     StorySource,
     Summary,
     SummaryStatus,
+    TermStatus,
     UserState,
 )
 from agentware.store.db import transaction
@@ -764,6 +767,228 @@ def prune_star_snapshots(conn: sqlite3.Connection, *, cutoff: datetime) -> int:
     with transaction(conn):
         cur = conn.execute("DELETE FROM star_snapshots WHERE taken_at < ?", (_ts(cutoff),))
     return cur.rowcount
+
+
+# --- summaries queue, LLM usage, article cache (S04) ----------------------------------
+
+
+@dataclass(frozen=True)
+class Usage:
+    provider: str
+    model: str
+    day: str
+    requests: int
+    tokens: int
+    exhausted_until: datetime | None
+
+
+def pending_story_ids(conn: sqlite3.Connection, *, limit: int = 200) -> list[int]:
+    """Stories whose summary is pending, best-ranked first (the persistent queue)."""
+    rows = conn.execute(
+        """
+        SELECT s.id FROM summaries m JOIN stories s ON s.id = m.story_id
+        WHERE m.status = 'pending' ORDER BY s.score DESC, s.id LIMIT ?
+        """,
+        (limit,),
+    ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
+def get_usage(conn: sqlite3.Connection, provider: str, model: str, day: str) -> Usage:
+    row = conn.execute(
+        "SELECT * FROM llm_usage WHERE provider = ? AND model = ? AND day_pt = ?",
+        (provider, model, day),
+    ).fetchone()
+    if row is None:
+        return Usage(provider, model, day, 0, 0, None)
+    return Usage(provider, model, day, row["requests"], row["tokens"], _dt(row["exhausted_until"]))
+
+
+def add_usage(
+    conn: sqlite3.Connection, provider: str, model: str, day: str, *, requests: int, tokens: int
+) -> None:
+    with transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO llm_usage (provider, model, day_pt, requests, tokens) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(provider, model, day_pt) DO UPDATE SET
+                requests = requests + excluded.requests, tokens = tokens + excluded.tokens
+            """,
+            (provider, model, day, requests, tokens),
+        )
+
+
+def set_exhausted(
+    conn: sqlite3.Connection, provider: str, model: str, day: str, *, until: datetime
+) -> None:
+    with transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO llm_usage (provider, model, day_pt, exhausted_until) VALUES (?, ?, ?, ?)
+            ON CONFLICT(provider, model, day_pt)
+            DO UPDATE SET exhausted_until = excluded.exhausted_until
+            """,
+            (provider, model, day, _ts(until)),
+        )
+
+
+def usage_for_day(conn: sqlite3.Connection, day: str) -> list[Usage]:
+    rows = conn.execute("SELECT * FROM llm_usage WHERE day_pt = ? ORDER BY provider, model", (day,))
+    return [
+        Usage(r["provider"], r["model"], day, r["requests"], r["tokens"], _dt(r["exhausted_until"]))
+        for r in rows
+    ]
+
+
+def get_article(conn: sqlite3.Connection, url: str, *, since: datetime) -> tuple[str, str] | None:
+    row = conn.execute(
+        "SELECT text, source FROM article_cache WHERE url = ? AND fetched_at >= ?",
+        (url, _ts(since)),
+    ).fetchone()
+    return (row["text"], row["source"]) if row else None
+
+
+def put_article(
+    conn: sqlite3.Connection, url: str, text: str, source: str, *, at: datetime
+) -> None:
+    with transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO article_cache (url, text, source, fetched_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(url) DO UPDATE SET text = excluded.text, source = excluded.source,
+                fetched_at = excluded.fetched_at
+            """,
+            (url, text, source, _ts(at)),
+        )
+
+
+def prune_articles(conn: sqlite3.Connection, *, cutoff: datetime) -> int:
+    with transaction(conn):
+        cur = conn.execute("DELETE FROM article_cache WHERE fetched_at < ?", (_ts(cutoff),))
+    return cur.rowcount
+
+
+# --- glossary (S04) -----------------------------------------------------------------
+
+
+def _row_to_term(row: sqlite3.Row) -> GlossaryTerm:
+    return GlossaryTerm(
+        id=row["id"],
+        term=row["term"],
+        norm_term=row["norm_term"],
+        expansion=row["expansion"],
+        explanation=row["explanation"],
+        aliases=json.loads(row["aliases"]),
+        fields=[Field(v) for v in json.loads(row["fields"])],
+        status=TermStatus(row["status"]),
+        first_story_id=row["first_story_id"],
+        mention_count=row["mention_count"],
+        created_at=_req_dt(row["created_at"]),
+        updated_at=_req_dt(row["updated_at"]),
+    )
+
+
+def list_terms(
+    conn: sqlite3.Connection, *, status: TermStatus | None = None, field: Field | None = None
+) -> list[GlossaryTerm]:
+    rows = conn.execute(
+        "SELECT * FROM glossary WHERE (? IS NULL OR status = ?) ORDER BY norm_term",
+        (status.value if status else None, status.value if status else None),
+    ).fetchall()
+    terms = [_row_to_term(r) for r in rows]
+    if field is not None:
+        terms = [t for t in terms if field in t.fields]
+    return terms
+
+
+def get_term(conn: sqlite3.Connection, term_id: int) -> GlossaryTerm | None:
+    row = conn.execute("SELECT * FROM glossary WHERE id = ?", (term_id,)).fetchone()
+    return _row_to_term(row) if row else None
+
+
+def insert_term(conn: sqlite3.Connection, term: GlossaryTerm) -> int:
+    with transaction(conn):
+        row = conn.execute(
+            """
+            INSERT INTO glossary (term, norm_term, expansion, explanation, aliases, fields, status,
+                                  first_story_id, mention_count, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+            """,
+            (
+                term.term,
+                term.norm_term,
+                term.expansion,
+                term.explanation,
+                _json(term.aliases),
+                _json([f.value for f in term.fields]),
+                term.status.value,
+                term.first_story_id,
+                term.mention_count,
+                _ts(term.created_at),
+                _ts(term.updated_at),
+            ),
+        ).fetchone()
+    return int(row[0])
+
+
+def update_term(conn: sqlite3.Connection, term: GlossaryTerm) -> None:
+    if term.id is None:
+        raise ValueError("update_term needs an id")
+    with transaction(conn):
+        conn.execute(
+            """
+            UPDATE glossary SET term = ?, norm_term = ?, expansion = ?, explanation = ?,
+                aliases = ?, fields = ?, status = ?, updated_at = ? WHERE id = ?
+            """,
+            (
+                term.term,
+                term.norm_term,
+                term.expansion,
+                term.explanation,
+                _json(term.aliases),
+                _json([f.value for f in term.fields]),
+                term.status.value,
+                _ts(term.updated_at),
+                term.id,
+            ),
+        )
+
+
+def add_mention(conn: sqlite3.Connection, term_id: int, story_id: int, *, at: datetime) -> bool:
+    """Link a term to a story. Returns False when that link already existed."""
+    with transaction(conn):
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO glossary_mentions (term_id, story_id, seen_at) VALUES (?, ?, ?)",
+            (term_id, story_id, _ts(at)),
+        )
+        if cur.rowcount:
+            conn.execute(
+                "UPDATE glossary SET mention_count = mention_count + 1 WHERE id = ?", (term_id,)
+            )
+    return bool(cur.rowcount)
+
+
+def term_story_ids(conn: sqlite3.Connection, term_id: int) -> list[int]:
+    rows = conn.execute(
+        "SELECT story_id FROM glossary_mentions WHERE term_id = ? ORDER BY seen_at", (term_id,)
+    )
+    return [int(r[0]) for r in rows]
+
+
+def fts_term_ids(conn: sqlite3.Connection, query: str, *, limit: int = 20) -> list[int]:
+    """Full-text search over term, aliases and expansion (prefix match on each word)."""
+    words = [w for w in re.findall(r"\w+", query) if w]
+    if not words:
+        return []
+    match = " ".join(f'"{w}"*' for w in words)
+    try:
+        rows = conn.execute(
+            "SELECT rowid FROM glossary_fts WHERE glossary_fts MATCH ? ORDER BY rank LIMIT ?",
+            (match, limit),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [int(r[0]) for r in rows]
 
 
 # --- star snapshots (GitHub / HF velocity) ------------------------------------------

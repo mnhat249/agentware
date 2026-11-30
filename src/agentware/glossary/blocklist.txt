@@ -1,0 +1,84 @@
+# Glossary filters (S04 T06). Case-insensitive, one entry per line.
+# [names]: products, companies, labs, people, model families. A term containing any of these
+# words (e.g. "Llama 4", "Claude Code") is a name, not a specialized term.
+# [generic]: words too general to explain.
+[names]
+claude
+anthropic
+openai
+chatgpt
+gpt
+gemini
+google
+deepmind
+meta
+llama
+mistral
+mixtral
+qwen
+deepseek
+grok
+xai
+microsoft
+copilot
+nvidia
+amazon
+aws
+apple
+hugging
+huggingface
+github
+cursor
+ollama
+vllm
+pytorch
+tensorflow
+keras
+langchain
+llamaindex
+kimi
+moonshot
+phi
+gemma
+sora
+midjourney
+perplexity
+cohere
+stability
+groq
+cerebras
+fable
+opus
+sonnet
+haiku
+[generic]
+ai
+artificial intelligence
+model
+models
+llm
+llms
+data
+dataset
+training
+neural network
+neural networks
+machine learning
+deep learning
+algorithm
+api
+app
+software
+tool
+tools
+open source
+benchmark
+performance
+agent
+agents
+chatbot
+gpu
+cloud
+inference
+research
+paper

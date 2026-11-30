@@ -7,13 +7,13 @@ The single-run cycle lives here until S05 moves it to ``agent/runner.py`` and ad
 from __future__ import annotations
 
 import argparse
-import os
 import secrets
 import sqlite3
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from agentware import __version__, paths, pipeline
 from agentware.collectors.registry import (
@@ -23,11 +23,14 @@ from agentware.collectors.registry import (
     load_sources,
 )
 from agentware.config import Settings, load_settings
+from agentware.keys import load_keys
 from agentware.models import RunStatus
 from agentware.pipeline import PipelineResult
 from agentware.pipeline.embed import load_embedder
+from agentware.pipeline.rank import rank_stories
 from agentware.safety.killswitch import KillSwitch, KillSwitchTriggered
 from agentware.store import SchemaTooNewError, StoreLockedError, connect, repo
+from agentware.summarize import Summarizer, SummaryResult
 from agentware.timeutil import compact, to_iso, utcnow
 from agentware.tools.cache import HttpCache
 from agentware.tools.http import HttpGateway
@@ -73,6 +76,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="only this source id (repeatable), e.g. --source hackernews",
     )
 
+    summ = sub.add_parser("summarize", help="summarize stored stories that have no summary yet")
+    summ.add_argument(
+        "--smoke",
+        action="store_true",
+        help="live check: summarize the top 3 stories and print them",
+    )
+
     sub.add_parser("status", help="show the kill switch, sources and recent runs")
     sub.add_parser("stop", help="activate the kill switch (stops the current and next runs)")
     sub.add_parser("resume", help="clear the kill switch so runs can start again")
@@ -94,6 +104,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             sources_only=args.sources_only,
             only=set(args.source) if args.source else None,
         )
+    if command == "summarize":
+        return summarize_stored(limit=3 if args.smoke else None)
     if command == "status":
         return show_status()
     if command == "stop":
@@ -103,26 +115,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     return EXIT_USAGE  # pragma: no cover - argparse rejects unknown commands
 
 
-def _secrets() -> dict[str, str]:
-    """Optional tokens from the environment (S08 moves these to Credential Manager)."""
-    return {k: os.environ[k] for k in SECRET_ENV if os.environ.get(k, "").strip()}
-
-
-def _collect(
-    conn: sqlite3.Connection,
-    trace: RunTrace,
-    killswitch: KillSwitch,
-    settings: Settings,
-    *,
-    only: set[str] | None,
-) -> CollectResult:
-    registry = Registry(conn, load_sources(paths.user_feeds_file()), default_collectors())
-    if only:
-        unknown = only - {s.id for s in registry.sources}
-        if unknown:
-            raise ValueError(f"unknown source id(s): {', '.join(sorted(unknown))}")
+def _gateway(
+    conn: sqlite3.Connection, trace: RunTrace, killswitch: KillSwitch, settings: Settings
+) -> HttpGateway:
     http = settings.http
-    with HttpGateway(
+    return HttpGateway(
         killswitch=killswitch,
         trace=trace,
         cache=HttpCache(conn),
@@ -131,16 +128,72 @@ def _collect(
         backoff_base_s=http.backoff_base_s,
         max_retry_after_s=http.max_retry_after_s,
         max_body_bytes=http.max_body_bytes,
-    ) as gateway:
-        return registry.collect_all(
-            http=gateway,
-            trace=trace,
-            killswitch=killswitch,
-            now=utcnow(),
-            force=True,  # a CLI run is "Run now": intervals are ignored, pauses are not
-            secrets=_secrets(),
-            only=only,
-        )
+    )
+
+
+def _collect(
+    conn: sqlite3.Connection,
+    trace: RunTrace,
+    killswitch: KillSwitch,
+    gateway: HttpGateway,
+    keys: dict[str, str],
+    *,
+    only: set[str] | None,
+) -> CollectResult:
+    registry = Registry(conn, load_sources(paths.user_feeds_file()), default_collectors())
+    if only:
+        unknown = only - {s.id for s in registry.sources}
+        if unknown:
+            raise ValueError(f"unknown source id(s): {', '.join(sorted(unknown))}")
+    return registry.collect_all(
+        http=gateway,
+        trace=trace,
+        killswitch=killswitch,
+        now=utcnow(),
+        force=True,  # a CLI run is "Run now": intervals are ignored, pauses are not
+        secrets={k: v for k, v in keys.items() if k in SECRET_ENV},
+        only=only,
+    )
+
+
+def _summarize(
+    conn: sqlite3.Connection,
+    trace: RunTrace,
+    killswitch: KillSwitch,
+    gateway: HttpGateway,
+    settings: Settings,
+    keys: dict[str, str],
+    story_ids: list[int],
+    *,
+    ambiguous: set[int] | None = None,
+) -> tuple[SummaryResult, str]:
+    summarizer = Summarizer(
+        conn,
+        http=gateway,
+        trace=trace,
+        killswitch=killswitch,
+        settings=settings,
+        keys=keys,
+        now=utcnow(),
+    )
+    result = summarizer.run(story_ids, ambiguous=frozenset(ambiguous or set()))
+    return result, summarizer.usage_line()
+
+
+def _print_summary(result: SummaryResult, usage: str) -> None:
+    reasons = Counter(result.pending.values())
+    pending = "; ".join(f"{n}× {why}" for why, n in reasons.most_common(3))
+    sources = ", ".join(f"{k} {v}" for k, v in result.text_sources.most_common()) or "none"
+    print(
+        f"\nsummaries: {len(result.done)} done, {len(result.pending)} pending"
+        f"{f' ({pending})' if pending else ''}, {len(result.failed)} failed"
+        f" · not AI: {len(result.not_ai)} · article text: {sources}"
+    )
+    if result.new_terms:
+        print(f"new glossary terms: {', '.join(result.new_terms)}")
+    for note in result.notes:
+        print(f"note: {note}")
+    print(usage)
 
 
 def _print_collect(result: CollectResult) -> None:
@@ -179,7 +232,13 @@ def _print_pipeline(conn: sqlite3.Connection, result: PipelineResult, *, top: in
         )
         label = "" if story.label.value == "none" else f"[{story.label.value.upper()}] "
         fields = f" ({' · '.join(f.value for f in story.fields)})" if story.fields else ""
-        print(f"{position:>2}. {label}{story.title[:90]}{fields}")
+        summary = repo.get_summary(conn, story.id or 0)
+        title = summary.title_en if summary and summary.title_en else story.title
+        print(f"{position:>2}. {label}{title[:90]}{fields}")
+        if summary and summary.intro:
+            print(f"    {summary.intro}")
+        elif summary and summary.reason:
+            print(f"    (no summary: {summary.reason})")
         print(f"    score {ranked.score:.4f} · seen in {len(sources)}: {', '.join(sources)[:100]}")
 
 
@@ -205,6 +264,8 @@ def run_once(
     counts = {"sources": 0, "sources_failed": 0, "items": 0, "stories": 0}
     collected: CollectResult | None = None
     processed: PipelineResult | None = None
+    summarized: SummaryResult | None = None
+    usage = ""
     killswitch.start_watcher()  # `agentware stop` from another terminal cancels this run
     with (
         closing(conn),
@@ -238,32 +299,48 @@ def run_once(
                     "collect", "decision", decision="skip", reason="dry run: no network calls"
                 )
             else:
-                collected = _collect(conn, trace, killswitch, settings, only=only)
-                counts["sources"] = collected.count("ok")
-                counts["sources_failed"] = collected.count("error")
-                counts["items"] = len(collected.items)
-                if not sources_only:
-                    killswitch.check()
-                    now = utcnow()
-                    processed = pipeline.process(
-                        collected.items,
-                        conn=conn,
-                        trace=trace,
-                        now=now,
-                        settings=settings,
-                        embedder=load_embedder(),
-                    )
-                    counts["dropped"] = processed.dropped
-                    counts["stories_new"] = len(processed.created)
-                    counts["stories"] = len(processed.ranked)
-                    pipeline.maintenance(
-                        conn,
-                        trace=trace,
-                        now=now,
-                        settings=settings,
-                        backups_dir=paths.backups_dir(),
-                    )
-                    # S04 adds the summaries here.
+                keys = load_keys()
+                with _gateway(conn, trace, killswitch, settings) as gateway:
+                    collected = _collect(conn, trace, killswitch, gateway, keys, only=only)
+                    counts["sources"] = collected.count("ok")
+                    counts["sources_failed"] = collected.count("error")
+                    counts["items"] = len(collected.items)
+                    if not sources_only:
+                        killswitch.check()
+                        now = utcnow()
+                        processed = pipeline.process(
+                            collected.items,
+                            conn=conn,
+                            trace=trace,
+                            now=now,
+                            settings=settings,
+                            embedder=load_embedder(),
+                        )
+                        counts["dropped"] = processed.dropped
+                        counts["stories_new"] = len(processed.created)
+                        killswitch.check()
+                        summarized, usage = _summarize(
+                            conn,
+                            trace,
+                            killswitch,
+                            gateway,
+                            settings,
+                            keys,
+                            processed.stories_needing_summary,
+                            ambiguous=processed.ambiguous_story_ids,
+                        )
+                        counts["summaries_done"] = len(summarized.done)
+                        counts["summaries_pending"] = len(summarized.pending)
+                        # Importance from the summaries feeds the ranking.
+                        processed.ranked = rank_stories(conn, now=utcnow(), weights=settings.rank)
+                        counts["stories"] = len(processed.ranked)
+                        pipeline.maintenance(
+                            conn,
+                            trace=trace,
+                            now=now,
+                            settings=settings,
+                            backups_dir=paths.backups_dir(),
+                        )
             status = RunStatus.OK
         except KillSwitchTriggered as exc:
             status = RunStatus.KILLED
@@ -286,6 +363,8 @@ def run_once(
         if status is RunStatus.OK and collected is not None:
             _print_collect(collected)
             if processed is not None:
+                if summarized is not None:
+                    _print_summary(summarized, usage)
                 _print_pipeline(conn, processed)
 
     if status is RunStatus.KILLED:
@@ -299,6 +378,66 @@ def run_once(
     print(f"Run {run_id} finished: {status.value}{label}")
     print(f"Trace: {trace_note}")
     return EXIT_OK
+
+
+def summarize_stored(*, limit: int | None) -> int:
+    """Summarize the best-ranked stored stories that have no summary (``--smoke``: 3)."""
+    settings, _ = load_settings()
+    keys = load_keys()
+    if not any(keys.get(k) for k in ("GEMINI_API_KEY", "GROQ_API_KEY")):
+        print(
+            "No AI key found. Put GEMINI_API_KEY (and optionally GROQ_API_KEY) in .env, or set "
+            "it as an environment variable, then try again.",
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
+    killswitch = KillSwitch()
+    started = utcnow()
+    run_id = new_run_id(started)
+    with (
+        closing(connect()) as conn,
+        RunTrace.open(
+            paths.traces_dir(),
+            run_id=run_id,
+            started_at=started,
+            fallback_dir=paths.fallback_traces_dir(),
+        ) as trace,
+    ):
+        trace.emit("run", "run_start", trigger="cli_summarize", smoke=limit is not None)
+        ranked = [s.id for s in repo.stories_seen_since(conn, since=started - timedelta(days=7))]
+        todo = repo.story_ids_without_done_summary(conn, [s for s in ranked if s is not None])
+        if limit is not None:
+            todo = todo[:limit]
+            settings.summarize.max_stories_per_run = limit
+        status = "ok"
+        try:
+            with _gateway(conn, trace, killswitch, settings) as gateway:
+                result, usage = _summarize(conn, trace, killswitch, gateway, settings, keys, todo)
+        except KillSwitchTriggered as exc:
+            trace.emit("run", "error", error="KillSwitchTriggered", message=str(exc))
+            trace.emit("run", "run_end", status="killed")
+            print("Stopped by kill switch.")
+            return EXIT_KILLED
+        trace.emit(
+            "run", "run_end", status=status, done=len(result.done), pending=len(result.pending)
+        )
+        for story_id in todo:
+            story = repo.get_story(conn, story_id)
+            summary = repo.get_summary(conn, story_id)
+            if story is None or summary is None:
+                continue
+            print(f"\n• {summary.title_en or story.title}")
+            if summary.status.value == "done":
+                print(
+                    f"  {summary.intro}\n  What's new: {summary.whats_new}\n"
+                    f"  What it's for: {summary.what_for}"
+                )
+                print(f"  ({summary.model})")
+            else:
+                print(f"  {summary.status.value}: {summary.reason}")
+        _print_summary(result, usage)
+        print(f"Trace: {trace.path}")
+    return EXIT_OK if result.done or not todo else EXIT_ERROR
 
 
 def show_status() -> int:

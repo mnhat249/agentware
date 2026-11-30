@@ -60,6 +60,11 @@ class EnrichSettings(_Section):
 class SummarizeSettings(_Section):
     batch_size: int = Field(default=10, ge=1, le=20)
     batch_size_with_text: int = Field(default=5, ge=1, le=20)
+    max_stories_per_run: int = Field(default=40, ge=0, le=500)
+    pace_s: float = Field(default=4.5, ge=0, le=60)  # between requests (~13 per minute)
+    gemini_daily_cap: int = Field(default=450, ge=0)  # requests per model per Pacific day
+    groq_daily_cap: int = Field(default=900, ge=0)
+    timeout_s: float = Field(default=90.0, gt=0, le=300)
     gemini_models: list[str] = Field(
         default_factory=lambda: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
     )

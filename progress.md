@@ -9,8 +9,8 @@
 | Claude Code team setup (CLAUDE.md, agents, skills, hooks) | ✅ done | 2026-11-29, `.claude/` is local only |
 | S01 Foundations (package, contracts, store, HTTP gateway, trace, kill switch) | ✅ committed | `914bf66` on branch `s01-foundations` (not merged into `main`, not pushed) |
 | Collect (GitHub, HF, HN, lab blogs, Bluesky, custom RSS) — S02 | ✅ committed | `850b46e` on `s02-collectors` (not merged, not pushed) |
-| Dedupe + junk filter + fields + ranking + retention — S03 | 🟡 done, not committed | branch `s03-pipeline`; 223 tests pass; live run 362 items → 111 stories |
-| English summary | ⏳ not started | |
+| Dedupe + junk filter + fields + ranking + retention — S03 | ✅ committed | `9b51a1a` on `s03-pipeline` |
+| Article text (Keenable) + English summaries + glossary — S04 | 🟡 done, live Gemini not verified | branch `s04-summaries`; 306 tests pass; keyless Keenable live OK; no `.env` yet |
 | Build plan (master + 15 session files) | 🟡 draft, waiting for approval | `docs/PLAN.md`, `docs/sessions/` |
 | UI design in Figma | ⏳ not started | S06 — toolkit decided after design |
 | Deliver + scheduler/tray | ⏳ not started | |
@@ -31,6 +31,21 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 07:10 UTC — S03 committed, S04 summaries implemented, pushed to `dev`
+- **Models/agents:** Opus 5.5 (main session) + 1 web-fetch agent (read docs.keenable.ai fetch/auth/rate-limits/errors)
+- **Done:** S03 committed as `9b51a1a`. S04 on `s04-summaries`:
+  - `tools/http.py`: `post()` with a host allowlist (Gemini, Groq, Keenable only → `GuardrailViolation`, traced), raw 429 bodies for the caller; `tools/llm.py`: `call()` wrapper (kill switch, `llm_call` trace with tokens/latency, never key/prompt), `LLMError` kinds.
+  - Gemini and Groq over **REST through the gateway** (no `google-genai` SDK: it has its own HTTP client, which would bypass the single gateway, trace and kill switch) — `summarize/gemini.py`, `summarize/groq.py` with both Gemini error formats, Groq headers.
+  - `summarize/prompt.py` (opaque ids, no URLs, `<item>` blocks that feeds cannot close, injection detector), `schema.py` (Gemini OpenAPI subset / Groq strict), `validate.py` (id echo, caps, no links, English, enums, re-ask once).
+  - `summarize/router.py` + `budget.py`: chain Gemini 3.5 → 3.1 Flash-Lite → Groq gpt-oss-20b → llama-3.1-8b; per-minute retry, per-day exhaustion until midnight Pacific (`tzdata`), daily caps, key rejected / verification / region → provider off; safety block splits the batch; batch 10 (5 with article text); pending queue persisted; importance/topics/fields saved (LLM fields never override source tags); ambiguous stories judged not-AI are dropped.
+  - `enrich/`: cache (migration 2, `article_cache`) → Keenable keyed/keyless (batches 20/10, per-URL errors, 401/403/402 → keyless, 429 wait then fall back, monthly cap 90,000) → local trafilatura → feed text; source of every story's text traced.
+  - `glossary/`: validation (in text, not a name, not generic, no link, English, ≤ 200 chars), dedup (norm/alias/plural/hyphen/fuzzy ≥ 92 with equal numbers), ≤ 10 new per run, `auto` status, curated never overwritten, rejected never re-added, FTS + fuzzy search, `find_terms_in_text`, `python -m agentware.glossary list|search`.
+  - `keys.py`: env var → repo `.env` → data-dir `.env` (S08 adds Credential Manager); tests isolate them. CLI: `run --once` summarizes after the pipeline and re-ranks; `agentware summarize [--smoke]`.
+- **Files changed:** `src/agentware/{tools/http.py,tools/llm.py,keys.py,textutil.py,cli.py,config.py,models.py}`, `src/agentware/{summarize,enrich,glossary}/**`, `src/agentware/store/{repo.py,migrations.py,0002_article_cache.sql}`, `pyproject.toml` (−google-genai, +tzdata, tests may exceed line length), `tests/{summarize,enrich,glossary}/**`, `tests/fixtures/llm/**`, `tests/conftest.py`, `progress.md`, `docs/sessions/README.md`
+- **Tests run:** `ruff check` → All checks passed · `mypy src` → no issues in 54 files · `pytest -q` → 306 passed · live keyless Keenable on 3 stored stories → 3/3 `keenable_public` (1.6k–4k chars) · live `run --once` with no AI key → every story listed with "no API key set", exit 0.
+- **Not verified:** a live Gemini/Groq call (`agentware summarize --smoke`) — no `.env` in the repo. **Security:** the Gemini key the user pasted in chat is now in the working copy of the tracked `.env.example`; it was NOT staged or committed. It must be moved to `.env` and removed from `.env.example`, and since it was shown in chat it should be rotated.
+- **Next:** user moves the key to `.env` → `python -m agentware summarize --smoke` → S05 (agent loop, digest, notifications, Trap Pack).
 
 ### 2026-11-30 04:10 UTC — S02 committed, S03 pipeline implemented
 - **Models/agents:** Opus 5.5 (main session, T01–T06 implemented directly)
