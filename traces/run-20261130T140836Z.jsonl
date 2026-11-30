@@ -1,0 +1,3 @@
+{"ts": "2026-11-30T14:08:36Z", "run_id": "serve_20261130T140836Z_d8b3", "step": "serve", "event": "run_start", "trigger": "serve", "version": "0.1.0", "interval_min": 60, "pid": 14176}
+{"ts": "2026-11-30T14:08:36Z", "run_id": "serve_20261130T140836Z_d8b3", "step": "scheduler", "event": "decision", "decision": "schedule_run", "trigger": "scheduled"}
+{"ts": "2026-11-30T14:10:05Z", "run_id": "serve_20261130T140836Z_d8b3", "step": "serve", "event": "run_end", "status": "ok"}

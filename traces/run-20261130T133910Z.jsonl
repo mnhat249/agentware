@@ -1,0 +1,4 @@
+{"ts": "2026-11-30T13:39:10Z", "run_id": "k_20261130T133910Z_fbb6", "step": "keys_test", "event": "run_start", "provider": "gemini"}
+{"ts": "2026-11-30T13:39:11Z", "run_id": "k_20261130T133910Z_fbb6", "step": "keys_test", "event": "tool_call", "tool": "http.post", "source": "gemini", "input": {"url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", "conditional": false}, "output": {"status": 200, "bytes": 793, "truncated": false, "final_url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", "redirects": [], "moved_to": null}, "attempts": 1, "ms": 1405}
+{"ts": "2026-11-30T13:39:11Z", "run_id": "k_20261130T133910Z_fbb6", "step": "keys_test", "event": "decision", "decision": "keys_test", "provider": "gemini", "verdict": "ok"}
+{"ts": "2026-11-30T13:39:11Z", "run_id": "k_20261130T133910Z_fbb6", "step": "keys_test", "event": "run_end", "status": "ok", "ms": 1467}

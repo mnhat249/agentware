@@ -1,0 +1,4 @@
+{"ts": "2026-11-30T13:34:41Z", "run_id": "k_20261130T133441Z_dff8", "step": "keys_test", "event": "run_start", "provider": "keenable"}
+{"ts": "2026-11-30T13:34:44Z", "run_id": "k_20261130T133441Z_dff8", "step": "keys_test", "event": "tool_call", "tool": "http.post", "source": "keenable", "input": {"url": "https://api.keenable.ai/v1/fetch", "conditional": false}, "output": {"status": 200, "bytes": 670, "truncated": false, "final_url": "https://api.keenable.ai/v1/fetch", "redirects": [], "moved_to": null}, "attempts": 1, "ms": 3358}
+{"ts": "2026-11-30T13:34:44Z", "run_id": "k_20261130T133441Z_dff8", "step": "keys_test", "event": "decision", "decision": "keys_test", "provider": "keenable", "verdict": "ok"}
+{"ts": "2026-11-30T13:34:44Z", "run_id": "k_20261130T133441Z_dff8", "step": "keys_test", "event": "run_end", "status": "ok", "ms": 3422}

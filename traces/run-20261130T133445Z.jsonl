@@ -1,0 +1,4 @@
+{"ts": "2026-11-30T13:34:45Z", "run_id": "k_20261130T133445Z_6bf6", "step": "keys_test", "event": "run_start", "provider": "hf"}
+{"ts": "2026-11-30T13:34:46Z", "run_id": "k_20261130T133445Z_6bf6", "step": "keys_test", "event": "tool_call", "tool": "http.get", "source": "hf", "input": {"url": "https://huggingface.co/api/whoami-v2", "conditional": false}, "output": {"status": 200, "bytes": 427, "truncated": false, "final_url": "https://huggingface.co/api/whoami-v2", "redirects": [], "moved_to": null}, "attempts": 1, "ms": 311}
+{"ts": "2026-11-30T13:34:46Z", "run_id": "k_20261130T133445Z_6bf6", "step": "keys_test", "event": "decision", "decision": "keys_test", "provider": "hf", "verdict": "ok"}
+{"ts": "2026-11-30T13:34:46Z", "run_id": "k_20261130T133445Z_6bf6", "step": "keys_test", "event": "run_end", "status": "ok", "ms": 391}

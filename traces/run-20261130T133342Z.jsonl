@@ -1,0 +1,4 @@
+{"ts": "2026-11-30T13:33:42Z", "run_id": "k_20261130T133342Z_7bfc", "step": "keys_test", "event": "run_start", "provider": "gemini"}
+{"ts": "2026-11-30T13:33:42Z", "run_id": "k_20261130T133342Z_7bfc", "step": "keys_test", "event": "tool_call", "tool": "http.post", "source": "gemini", "input": {"url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", "conditional": false}, "output": {"status": null, "error": "KillSwitchTriggered", "message": "stopped by kill switch (STOP flag is set)", "redirects": []}, "attempts": 0, "ms": 0}
+{"ts": "2026-11-30T13:33:42Z", "run_id": "k_20261130T133342Z_7bfc", "step": "keys_test", "event": "decision", "decision": "keys_test", "provider": "gemini", "verdict": "stopped by the kill switch (run `agentware resume`)"}
+{"ts": "2026-11-30T13:33:42Z", "run_id": "k_20261130T133342Z_7bfc", "step": "keys_test", "event": "run_end", "status": "failed", "ms": 108}

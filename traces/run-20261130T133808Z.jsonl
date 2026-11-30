@@ -1,0 +1,4 @@
+{"ts": "2026-11-30T13:38:08Z", "run_id": "k_20261130T133808Z_0440", "step": "keys_test", "event": "run_start", "provider": "gemini"}
+{"ts": "2026-11-30T13:38:08Z", "run_id": "k_20261130T133808Z_0440", "step": "keys_test", "event": "tool_call", "tool": "http.post", "source": "gemini", "input": {"url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", "conditional": false}, "output": {"status": 403, "error": "HttpStatusError", "message": "HTTP 403", "redirects": []}, "attempts": 1, "ms": 311}
+{"ts": "2026-11-30T13:38:08Z", "run_id": "k_20261130T133808Z_0440", "step": "keys_test", "event": "decision", "decision": "keys_test", "provider": "gemini", "verdict": "invalid key"}
+{"ts": "2026-11-30T13:38:08Z", "run_id": "k_20261130T133808Z_0440", "step": "keys_test", "event": "run_end", "status": "failed", "ms": 422}
