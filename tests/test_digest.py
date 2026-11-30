@@ -173,3 +173,13 @@ def test_non_ascii_written_as_utf8(tmp_path: Path) -> None:
     data = path.read_bytes().decode("utf-8")
     assert "Mô hình ngôn ngữ — 日本語 🚀" in data
     assert "Café naïve" in data
+
+
+def test_label_enum_and_none() -> None:
+    from agentware.models import StoryLabel
+
+    assert "### [HOT] " in render(inp(story(label=StoryLabel.HOT)))
+    assert "[NOTABLE]" in render(inp(story(label=StoryLabel.NOTABLE)))
+    text = render(inp(story(label=StoryLabel.NONE)))
+    assert "### English title" in text
+    assert "[NONE]" not in text

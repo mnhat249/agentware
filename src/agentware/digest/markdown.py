@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from agentware.agent.contracts import DigestInput, DigestSource, DigestStory, NewTerm
-from agentware.models import Field
+from agentware.models import Field, StoryLabel
 
 LATEST_NAME = "latest.md"
 LINK_REMOVED = "[link removed]"
@@ -51,8 +51,21 @@ def _link(source: DigestSource) -> str:
     return f"[{name}]({encoded})"
 
 
+def _label_tag(label: object) -> str:
+    """``HOT`` / ``NOTABLE`` for the matching StoryLabel; no tag for NONE or unknown values."""
+    try:
+        value = StoryLabel(label)
+    except ValueError:
+        return ""
+    if value is StoryLabel.HOT:
+        return "HOT"
+    if value is StoryLabel.NOTABLE:
+        return "NOTABLE"
+    return ""
+
+
 def _title_line(story: DigestStory) -> str:
-    label = _safe_text(story.label).upper()
+    label = _label_tag(story.label)
     summarized = story.pending_reason is None and bool(story.title_en)
     title = story.title_en if summarized and story.title_en else story.title
     prefix = f"[{label}] " if label else ""
