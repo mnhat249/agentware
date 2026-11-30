@@ -2,203 +2,355 @@
 
 **Version** 0.1.0 · **Submission track** Research & Study
 
-The [agent report](https://github.com/mnhat249/agentware/blob/main/AGENT.md) describes the application architecture, ranking algorithms, and reader workflows. This report explains where each safety control acts and how its behavior was checked.
+This report explains where each safety control sits in Agentware, how it behaves, and how it was checked. It covers the shipped Windows agent, its desktop reader, and every outbound request they make. [AGENT.md](AGENT.md) describes the architecture, the run pipeline, and the reader.
 
-This assessment covers the shipped Windows agent, its desktop reader, and the outbound requests they make. The findings below draw on the current implementation, archived live runs, and controlled tests with simulated providers. Live traces show what happened in specific runs. The Trap Pack tests a defined set of adverse inputs and checks.
+Evidence comes from three places: the code on `main`, nine archived live runs in [`traces/`](traces/README.md), and controlled tests with simulated providers. The full test suite on `main` passes (890 passed, 2 skipped, run on 2026-12-01). A live trace shows what happened in one run. A test shows behavior for its defined inputs.
 
-## Threat Model
+**Contents**
 
-Agentware ingests material from sites and APIs that the reader does not control. Feed entries, fetched HTML, paper abstracts, redirects, third-party response metadata, and model responses cross the trust boundary. Credentials, local settings, database files, export locations, and the stop flag are controlled by the operator and the operating system.
+1. [Threat model](#1-threat-model)
+2. [Guardrails](#2-guardrails)
+3. [Prompt injection defense](#3-prompt-injection-defense)
+4. [Live monitoring](#4-live-monitoring)
+5. [Kill switch](#5-kill-switch)
+6. [Audit trail](#6-audit-trail)
+7. [Resource limits](#7-resource-limits)
+8. [Data privacy](#8-data-privacy)
+9. [Failure handling](#9-failure-handling)
+10. [Trap Pack results](#10-trap-pack-results)
+11. [Verification coverage](#11-verification-coverage)
+12. [Residual risks](#12-residual-risks)
 
-| Threat | Potential impact | Control and residual exposure |
-|---|---|---|
-| Instructions embedded in source text | Misleading summaries, glossary entries, or research cards displayed as if they came from the source | Delimited input, tool-free generation, and output checks reduce the chance of publication. Text that paraphrases an instruction can still evade pattern checks. |
-| Unsafe destination or redirect | A request reaches a local service or sends data to an unauthorized endpoint | The gateway checks schemes, destinations, and POST hosts. GET requests can reach public hosts. DNS checking and connection establishment resolve names separately, so DNS rebinding remains a residual risk. |
-| Manipulated ranking or provenance | Spam or exaggerated claims receive attention, and fabricated citations mislead readers | Local filters, deduplication, constrained importance values, stored source links, and API-derived citations limit the model's influence. Popularity metrics can be manipulated. A valid excerpt can still be paired with a misleading interpretation. |
-| Oversized, malformed, or slow responses | Unavailable sources delay runs, consume resources, or corrupt a result | Size caps, timeouts, bounded retries, source isolation, and circuit breakers constrain the impact. Individual feeds or enrichment steps can remain unavailable for multiple runs. |
-| Local access or credential disclosure | Someone with access to the Windows account, environment, or data directory can read or alter data, settings, or audit records | Credentials can be held in Windows Credential Manager. Trace redaction reduces accidental disclosure. The application runs with the current user's OS permissions, so a local user with write access can change the database, trace files, or stop flag. |
+## 1. Threat model
 
-[Gateway implementation](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/tools/http.py) · [Summary validator](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/validate.py) · [Paper quote checks](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/quotes.py)
+Agentware reads material from sites and APIs the reader does not control. Feed entries, fetched HTML, paper abstracts, redirects, third-party metadata, and model responses are all untrusted. Credentials, local settings, the database, export locations, and the stop flag belong to the operator and the Windows account.
 
-### Trust boundaries along a run
+```mermaid
+flowchart LR
+    subgraph U["Untrusted"]
+        SRC["Feeds, APIs, article HTML,<br/>abstracts, redirects"]
+        MOD["Model responses<br/>Gemini, Groq"]
+    end
 
-- **External sources enter through collection and enrichment.** A feed, API result, or article becomes a typed record and may be stored before it is curated. A source-supplied title or URL remains external content even after storage. Article extraction and scholarly metadata are separate from model generation.
-- **Generation receives selected data.** The controller maps stored stories to prompt-local IDs and sends bounded text to a configured provider. Only locally accepted response fields can feed summaries, ranking, glossary updates, and paper cards. Links used for navigation come from stored source or API records.
-- **Local state changes through the runner or reader bridge.** The scheduler and desktop bridge can request known actions. Personal notes and explicit export destinations come from reader input. The model has no access to that control interface.
+    subgraph B["Boundary controls"]
+        GW["HTTP gateway<br/>egress policy, private-IP hook,<br/>size cap, timeout, kill switch"]
+        PB["Prompt builder<br/>opaque IDs, URL masking,<br/>delimited untrusted blocks"]
+        VAL["Local validator<br/>schema, IDs, no URLs,<br/>no instruction-following, quote checks"]
+    end
 
-[Run stages](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/runner.py) · [Summary routing](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/router.py) · [Reader exports](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader_learn.py)
+    subgraph T["Trusted local state"]
+        DB[("SQLite")]
+        OUT["Digest, toasts, reader"]
+        CTRL["STOP, settings, keys"]
+    end
 
-## Guardrails
+    SRC --> GW --> DB
+    DB --> PB --> GW
+    GW --> MOD --> VAL
+    VAL -- "accepted fields only" --> DB
+    DB --> OUT
+    CTRL -.->|operator only| GW
+```
 
-| Control | Enforcement in code |
+| Threat | Impact | Control | What remains |
+|---|---|---|---|
+| Instructions hidden in source text | Misleading summaries, glossary entries, or paper cards | Delimited input, tool-free generation, local output checks, one re-ask, quote matching | Paraphrased instructions can evade text-pattern checks. |
+| Unsafe destination or redirect | A request reaches a local service or leaks data to an unknown host | POST allowlist fixed in code, private-IP hook on every hop, POST never follows redirects | GET can reach any public host. DNS rebinding remains possible because checking and connecting resolve separately. |
+| Manipulated ranking or provenance | Spam gets attention, fake citations mislead | Junk rules, dedupe, bounded importance (1–5), links only from stored records, citations only from APIs | Popularity metrics can be gamed. A real quote can still be paired with a misleading reading. |
+| Oversized, malformed, or slow responses | Runs stall or consume resources | 5 MiB cap, timeouts, bounded retries, per-source isolation, circuit breaker | A source can stay unavailable for several runs. |
+| Local access | Someone with the Windows account reads or changes data | Keys in Credential Manager, trace redaction | The app runs with the user's permissions. Anyone with write access can edit the database, traces, or `STOP`. |
+
+### Trust boundaries along one run
+
+```mermaid
+sequenceDiagram
+    participant Web as Untrusted web
+    participant GW as Gateway
+    participant DB as SQLite
+    participant P as Prompt builder
+    participant M as Model
+    participant V as Validator
+    participant R as Reader
+
+    Web->>GW: feed, API, HTML
+    GW->>GW: scheme, host, IP, size, timeout
+    GW->>DB: typed items (still untrusted text)
+    DB->>P: selected stories
+    P->>P: opaque IDs, mask URLs, wrap as data
+    P->>GW: POST to allowlisted model host
+    GW->>M: text + response schema, no tools
+    M-->>V: JSON
+    V->>V: IDs, fields, lengths, URLs, obedience, quotes
+    alt valid
+        V->>DB: accepted fields
+    else invalid twice
+        V->>DB: status pending + reason
+    end
+    DB->>R: summary or original title, links from stored records
+```
+
+- **Collection and enrichment.** A feed entry or article becomes a typed record and may be stored before it is curated. Its title and URL stay external content after storage.
+- **Generation.** The router maps stored stories to prompt-local IDs and sends bounded text to a configured provider. Only locally accepted fields reach summaries, ranking, the glossary, and paper cards.
+- **Local control.** The scheduler and the reader bridge can only call known operations. Notes and export destinations come from the reader. The model has no access to any of this.
+
+## 2. Guardrails
+
+Every outbound request goes through one function, `HttpGateway._request()` in [`tools/http.py`](src/agentware/tools/http.py). Collectors, enrichment, model clients, Semantic Scholar, and the deadline feed all use it.
+
+```mermaid
+flowchart TD
+    REQ["get() / post()"] --> EG{"egress.denial_reason()"}
+    EG -- "denied" --> BLK["trace error: egress_blocked<br/>raise, no retry"]
+    EG -- "allowed" --> LOOP["attempt loop (retries + 1)"]
+    LOOP --> KS{"killswitch.check()"}
+    KS -- "STOP set" --> KILL["KillSwitchTriggered"]
+    KS -- ok --> HOOK{"request hook:<br/>resolve host, private IP?"}
+    HOOK -- "private, loopback, link-local,<br/>reserved, multicast, unspecified" --> PRIV["blocked"]
+    HOOK -- public --> SEND["send with timeout"]
+    SEND --> SIZE{"body > 5 MiB?"}
+    SIZE -- yes --> BIG["error: too large"]
+    SIZE -- no --> RED{"redirect?"}
+    RED -- "GET redirect" --> HOOK
+    RED -- "POST redirect" --> NOPE["not followed"]
+    RED -- no --> OK["response"]
+    SEND -- "transient error" --> WAIT["interruptible backoff<br/>jitter, bounded Retry-After"]
+    WAIT --> LOOP
+    OK --> TR["one tool_call trace event"]
+```
+
+| Control | Enforcement |
 |---|---|
-| Outbound methods and POST destinations | The HTTP gateway permits GET and allowlisted POST. POST requires HTTPS, the default port, no credentials in the URL, and an exact host match for Gemini, Groq, Keenable, or Semantic Scholar. The POST list is fixed in code. POST redirects and other HTTP methods are refused. |
-| Private-network access | The request hook checks HTTP GET destinations and every redirect hop. It blocks private, loopback, link-local, reserved, multicast, and unspecified addresses by default, including hostnames that resolve to those addresses. An explicit local setting can turn off the private-address check. |
-| Model authority | Providers receive text and a structured response schema. The caller parses and validates the response. Model output has no execution path to shell commands, filesystem operations, outbound messages, or arbitrary HTTP requests. |
-| Links and visible output | The Markdown renderer constructs links from stored source URLs and escapes text. URL-like strings in digest text are removed. Toast text is sanitized. The reader bridge accepts a story or paper link only when it belongs to the relevant stored record. |
-| Local writes and notifications | Automated writes use the configured data and trace locations. Idea and calendar exports use an operator-selected destination. The toast policy deduplicates alerts, applies local quiet hours, and limits hourly and daily sends. |
+| Methods and POST hosts | [`safety/egress.py`](src/agentware/safety/egress.py) allows GET to `http`/`https`. POST needs HTTPS, port 443, no user info in the URL, and an exact host match against a frozen set: `generativelanguage.googleapis.com`, `api.groq.com`, `api.keenable.ai`, `api.semanticscholar.org`. All other methods are refused. The set is a code constant, so a settings file or an injected prompt cannot widen it. |
+| Private network | The request hook resolves each host and blocks private, loopback, link-local, reserved, multicast, and unspecified addresses, including IPv4-mapped IPv6. It runs on every redirect hop. Only `http.allow_private_hosts = true` in the local settings turns it off. |
+| Model authority | Providers get text and a response schema. The caller parses and validates. Model output has no path to a shell, the filesystem, outbound messages, or arbitrary HTTP. |
+| Links and visible text | The digest builds links from stored source URLs and escapes text. URL-like strings in generated text are rejected. Toast text is sanitized. The bridge opens a link only if it belongs to the stored story or paper. |
+| Local writes | Automated writes go to the data and trace folders. Idea and calendar exports go to a destination the reader picks. Obsidian export validates file names, refuses paths through links, and only replaces Agentware-managed blocks after checking for changes. |
+| Notifications | Local Windows toasts only, deduplicated, at most 3 per hour and 15 per day, with quiet hours 23:00–07:00. |
 
-A request rejected by the POST policy is logged as an error with the decision `egress_blocked` and bypasses retry handling. Destination checks and application file paths are process-level controls. Operating-system access remains governed by the Windows account. [Egress policy](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/safety/egress.py) · [HTTP guard tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_http_guard.py) · [Digest rendering](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/digest/markdown.py) · [Desktop bridge](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/bridge.py) · [Notifications](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/notify/policy.py)
+The Keenable adapter sends an article URL to Keenable, and Keenable fetches that page on its own side. The gateway controls the app's connection to Keenable, not Keenable's downstream fetch.
 
-### How destination and file checks fit together
+## 3. Prompt injection defense
 
-The gateway applies the fixed POST policy before the transport starts. Its per-request hook checks the URL scheme and resolved addresses, including GET redirect hops. The destination policy covers the app's connection to Keenable. The extraction provider may make its own downstream fetch from the submitted article URL. User-initiated links open in the system browser after the bridge matches the link to its stored story or paper.
+```mermaid
+flowchart TD
+    A["Story text from storage"] --> B["1. Prepare<br/>opaque IDs, URLs masked,<br/>angle brackets neutralized,<br/>delimited untrusted blocks"]
+    B --> S{"suspicious<br/>instruction pattern?"}
+    S -- yes --> SF["flag item, record in trace"]
+    S -- no --> C
+    SF --> C["2. Request<br/>structured JSON, no tools"]
+    C --> D["3. Validate locally<br/>IDs, fields, lengths, allowed values,<br/>URL-like text, obedience phrases,<br/>copied runs from flagged passages"]
+    D -- pass --> E["store accepted fields"]
+    D -- fail --> F["re-ask once"]
+    F --> G{"pass?"}
+    G -- yes --> E
+    G -- no --> H["keep pending with reason<br/>reader sees original title + source links"]
+    A --> PC{"paper card:<br/>title or abstract suspicious?"}
+    PC -- yes --> NOCARD["no card request"]
+    PC -- no --> Q["4. Quote check<br/>keep a field only if its normalized quote<br/>is in the stored title + abstract"]
+```
 
-Obsidian export resolves the selected vault, validates generated file names and paths, and refuses paths that resolve through a link. It checks for changes before replacing a managed block, so existing note content outside that block is preserved. The calendar export uses the selected file destination and an atomic writer. [HTTP request checks](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/tools/http.py) · [Keenable adapter](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/enrich/keenable.py) · [Paper-link validation](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader_paper.py) · [Obsidian writer](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/export/obsidian.py) · [Calendar export bridge](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader_learn.py)
+1. **Prepare.** [`summarize/prompt.py`](src/agentware/summarize/prompt.py) gives each item an opaque ID, masks URLs in titles and bodies, neutralizes angle brackets, and wraps each item in a delimited block. The system instruction says these blocks are data. Items that match instruction patterns are flagged and traced.
+2. **Constrain.** The request asks for structured JSON and offers no tools. The local checks run even when the provider enforces a schema.
+3. **Reject obedience.** [`summarize/validate.py`](src/agentware/summarize/validate.py) rejects text that reads as if the model followed an order. For flagged items it also looks for repeated instruction phrases and copied runs from the flagged passage. A rejected item is re-asked once. If it fails again it stays pending.
+4. **Check paper-card quotes.** [`summarize/quotes.py`](src/agentware/summarize/quotes.py) keeps a field or self-check answer only if its normalized quote (whitespace, case, punctuation) appears in the stored title and abstract. A suspicious title or abstract gets no card request at all.
 
-## Prompt Injection Defense
+A story can stay in the feed while its generated summary is withheld. The reader then sees the original title and source links plus the reason. Upstream claims are still visible, so the reader should check the source for disputed claims.
 
-1. **Prepare source text.** Assign opaque IDs, mask supported URL patterns in item titles and body text, and neutralize angle brackets before wrapping each item in a delimited block. The system instruction marks the blocks as untrusted data. Input that matches suspicious instruction patterns is recorded in the trace.
-2. **Constrain the response.** Request structured JSON without tools. Validate the response against the submitted IDs, expected fields, size limits, allowed values, and checks for URL-like text. Apply the checks locally even when the provider offers structured output.
-3. **Reject apparent instruction-following.** Reject language that reads like the model carried out an order. For suspicious items, also check for repeated instruction phrases or copied sequences from the suspicious passage. Re-ask rejected items once. If the second response still fails, keep the story pending and render the original title and source links.
-4. **Verify paper-card quotes.** Suppress card generation for a title or abstract that matches the suspicious-text check. For other cards, validate text and retain a field or self-check answer only if the normalized quote appears in the stored title and abstract text. Missing or rejected fields remain unavailable. A quote match verifies the excerpt's presence. Source review is still needed to establish whether the excerpt supports the interpretation.
+## 4. Live monitoring
 
-Keeping an item in the feed can be consistent with rejecting its generated summary. The original source title remains visible when the story passes curation, so readers can still see misleading claims in upstream material. [Prompt builder](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/prompt.py) · [Local validator](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/validate.py) · [Paper-card writer](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/paper_card.py) · [Trap Pack findings](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/trap_pack/RESULTS.md)
+```mermaid
+flowchart LR
+    R["Runner and scheduler"] -->|"atomic replace,<br/>tool events throttled ~1/s"| S["status.json"]
+    R --> T["traces/*.jsonl"]
+    R --> DB[("runs table")]
+    S --> W["agentware watch<br/>polls every 1 s"]
+    S --> A["Activity screen<br/>polls ~1.5 s"]
+    DB --> ST["agentware status<br/>sources, schedule, recent runs"]
+    DB --> A
+    T --> A
+```
 
-### From a suspicious response to the reader
+- **Status snapshot.** `status.json` holds the process ID, run ID, state (`idle`, `running`, `paused`, `killed`), step, current source, counts, usage, last error, next run time, and update time. It is replaced atomically. Values pass through trace redaction.
+- **Operator views.** `agentware watch` polls every second, `watch --once` prints once, and `agentware status` adds source health, schedule, and recent runs. The Activity screen shows progress, new stories per source, recent runs, and the trace folder.
+- **Stale status.** A `running` snapshot older than 120 seconds is reported as stale. The reader also checks whether the recorded process is alive, so a finished CLI run does not leave the window stuck on "Starting".
 
-A story can pass local curation even when the model output associated with it fails validation. In that case the stored story and original link remain available, while the summary status and reason tell the reader why generated text was withheld. Model-suggested glossary terms come from accepted summaries and enter a separately reviewable glossary. For paper cards, normalized quote matching covers formatting differences such as whitespace, case, and punctuation variants. Missing quotes, markup, links, or instruction-like content cause individual fields to be omitted. [Summary write path](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/router.py) · [Paper quote rules](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/quotes.py) · [Glossary limit](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/config.py)
-
-## Live Monitoring
-
-- **Status snapshot.** The backend atomically replaces `status.json` as the run progresses. The snapshot includes the process ID, run ID, state, step, current source, counts, usage, last error, next scheduled time, and update timestamp. The snapshot distinguishes `idle`, `running`, `paused`, and `killed`. Trace-derived values pass through redaction. Updates from HTTP tool events are throttled to roughly one per second in this snapshot, while the trace keeps the events.
-- **Operator views.** `agentware watch` polls the snapshot every second by default, and `watch --once` gives one reading. `agentware status` adds source health, schedule, and recent outcomes. The desktop Activity screen polls approximately every 1.5 seconds, shows progress and new stories by source, and exposes recent runs and the trace folder.
-- **Interpreting stale status.** A running snapshot older than 120 seconds is reported as stale. Treat freshness as an observation about status updates. Use the run record, trace, and process state to determine whether a run completed or stopped.
-
-[Status writer](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/status.py) · [Status contract](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/contracts.py) · [Monitoring service](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/app/monitor.py) · [Activity screen](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/ui/web/src/screens/Activity.tsx)
-
-### How to read the signals
-
-| Operator question | Evidence to inspect |
+| Question | Where to look |
 |---|---|
-| Is a check active? | The current run ID, step, update timestamp, and Activity state. The `STOP` flag is an independent indicator of a requested stop. |
-| Did collection complete? | Per-source status and item counts. Zero new items can be a valid result, including when an HTTP response is unchanged. |
-| Did the user receive the expected output? | The terminal run record together with the digest-write event and actual output file. Inspect provider and stage errors if a result is missing. |
+| Is a check active? | Run ID, step, and update time in `status.json`. The `STOP` file shows a requested stop. |
+| Did collection finish? | Per-source status and item counts. Zero new items is valid, for example when a feed was unchanged. |
+| Did the reader get the briefing? | The `runs` record, the `digest_written` trace event, and the digest file itself. |
 
-The overall Activity view can present a simplified status. Diagnostic details stay in the trace and CLI. [Activity service](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader_paper.py) · [Status commands](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/cli.py) · [Trace reader](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/app/monitor.py)
+## 5. Kill switch
 
-## Kill Switch
+The kill switch is a `STOP` file in the data folder plus an in-process event ([`safety/killswitch.py`](src/agentware/safety/killswitch.py)).
 
-1. **Trigger.** `agentware stop` and **Stop the agent** in Activity write the same `STOP` flag under the data directory. This persists across restarts and takes precedence over a scheduled or requested run.
-2. **Abort in the backend.** The runner checks the switch between stages. The HTTP gateway checks it before each attempt and retry waits are interruptible. An active run watches for an externally created flag every 0.5 seconds by default. The watcher trips an in-process event and invokes the gateway callback that closes the shared HTTP client to interrupt outstanding requests.
-3. **Record the result.** When the runner observes the stop and raises `KillSwitchTriggered`, it records `killed`. If the trace is writable, the final event records the status and the counts reached so far. `run --once` returns exit code 3. A running `serve` process can remain resident, with new checks blocked while the flag exists.
-4. **Resume deliberately.** The operator can clear the flag with `agentware resume` or restart through Activity. Previously committed writes and already delivered notifications can remain. A remote request received before the stop can still have been processed by the provider.
+```mermaid
+sequenceDiagram
+    participant O as Operator
+    participant F as STOP file
+    participant W as Watcher thread
+    participant R as Runner
+    participant G as Gateway
+    participant S as Scheduler
 
-The controlled CLI test starts a synthetic slow collector, invokes Stop in a second process, and checks the stopped exit code within a 3.5-second test window that includes a 1.5-second launch allowance. A separate HTTP test exercises the client-close path. These tests measure controlled cancellation paths. The stand-alone key test and summarize commands are separate paths and check the flag before requests without the run watcher. [Kill switch](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/safety/killswitch.py) · [Runner](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/runner.py) · [CLI cancellation test](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/agent/test_cli_agent.py) · [HTTP cancellation tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_http.py)
+    O->>F: agentware stop / Stop the agent
+    W->>F: poll every 0.5 s
+    W->>W: STOP seen, set event
+    W->>G: on_stop callback closes the HTTP client
+    G-->>R: in-flight request fails
+    R->>R: next check() raises KillSwitchTriggered
+    R->>R: status = killed, finish_run, run_end
+    Note over R: run --once exits with code 3
+    S->>F: next tick sees STOP
+    S->>S: status = killed, no new runs
+    O->>F: agentware resume / Start again (delete)
+    S->>S: kill_switch_resumed, back to idle
+```
 
-### Pause, stop, and service exit
-
-| Control | Scope and behavior |
+| Where the switch is checked | Effect |
 |---|---|
-| Pause automatic checks | Persists `agent.paused` and prevents the scheduler from starting new checks. The desktop check request can report this state. Pause does not cancel an active run. |
-| Kill switch | Writes the persistent `STOP` flag. It blocks new runs and asks the active runner to stop cooperatively. A CLI one-shot also checks this flag. |
-| Service exit | Stops the scheduler process and releases its instance lock. Closing the reader alone leaves the background service running. |
+| Between every run step | The run stops before the next step. |
+| Before every HTTP attempt | No new request starts. |
+| Retry and rate-limit waits | Waits sleep in short slices and end early. |
+| Watcher thread | Closes the shared HTTP client so an in-flight request ends. |
+| Scheduler tick and wake grace | No new run starts while `STOP` exists. |
 
-Cancellation is checked at specific boundaries. It is distinct from rolling back an entire run. The stop flag survives process exit until cleared. [Pause controls](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/app/service.py) · [Scheduler](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/scheduler.py) · [Backend stop](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/safety/killswitch.py)
-
-## Audit Trail
-
-The audit record is UTF-8 JSONL with one event per line. Each entry carries `ts` in UTC, `run_id`, `step`, and `event`. The SQLite run record links the run ID, status, counts, and trace path. Scheduled operation can also produce a service trace for scheduler decisions.
-
-| Event | Fields used to reconstruct the run |
+| Control | Scope |
 |---|---|
-| `run_start` | Trigger, runtime version, dry-run flag, and configured interval |
-| `tool_call` | Source and tool name, sanitized URL, response status or error, attempts, and elapsed time |
-| `decision` | Kept, merged, filtered, skipped, or published items and reasons where emitted |
-| `llm_call` | Provider, model, item count, elapsed time, reported token counts, and result |
-| `error`, `warning`, `notify` | Stage failures, configuration problems, guard policy outcomes, and notification decisions |
-| `run_end` | Terminal status, counters, and overall duration in milliseconds |
+| **Pause** (`agent.paused`) | No new scheduled runs. Does not cancel an active run. |
+| **Kill switch** (`STOP`) | Cancels the active run cooperatively and blocks new runs until cleared. Survives restarts. |
+| **Service exit** | Stops `serve` and releases `serve.lock`. Closing the window alone leaves `serve` running. |
 
-To verify delivery, find the digest-write event and `counts.digest_written` under the same run ID. The empty-sandbox example records a Semantic Scholar 429 followed by a successful digest write and `run_end` with `status: ok`. A scheduled trace in the archive records `ok` with `digest_written: 0`, which demonstrates why a terminal run status alone is insufficient evidence of delivery.
+Cancellation is cooperative. It does not roll back writes already committed or toasts already shown, and a provider may already have processed a request sent before the stop. The CLI test starts a slow synthetic collector, runs `stop` from a second process, and checks the killed exit code inside a 3.5-second window that includes a 1.5-second launch allowance ([`tests/agent/test_cli_agent.py`](tests/agent/test_cli_agent.py)). A separate HTTP test covers the client-close path.
 
-On open, the writer tries the configured trace location, then the fallback data folder, then memory. If a disk write fails mid-run, it emits a warning and keeps up to 1,000 subsequent events in memory. Local files support reconstruction and can be modified by an account with write access. A process crash or disk failure can leave an incomplete trace. [Trace writer](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/trace/writer.py) · [Trace index](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/README.md) · [Live run with completed digest](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/run-20261130T170740Z.jsonl) · [Scheduled run with no digest](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/run-20261130T140836Z-2.jsonl)
+## 6. Audit trail
 
-### Inspect an archived run
+Each run writes one UTF-8 JSONL file. Every line has `ts` (UTC), `run_id`, `step`, and `event`. The `runs` table links the run ID to its status, counters, and trace path. `serve` also writes its own `serve_*` trace with scheduling decisions.
 
-The following read-only PowerShell example filters one archived trace to its errors, terminal status, and digest-write record. It can be run from the repository root.
+| Event | Fields |
+|---|---|
+| `run_start` | Trigger, version, dry-run flag, interval |
+| `tool_call` | Source, tool, redacted URL, status or error, attempts, elapsed time |
+| `decision` | Kept, merged, filtered, skipped, published, with reasons (`egress_blocked`, `digest_written`, `schedule_run`, …) |
+| `llm_call` | Provider, model, item count, elapsed time, token counts, result. Prompts and answers are not logged. |
+| `error`, `warning`, `notify` | Step failures, configuration problems, notification decisions |
+| `run_end` | Final status, counters, duration in ms |
+
+```mermaid
+flowchart LR
+    E["emit(step, event, fields)"] --> RD["redact: secret field names,<br/>key-shaped values, secret URL params"]
+    RD --> D1{"configured traces dir writable?"}
+    D1 -- yes --> F1["traces/run-*.jsonl"]
+    D1 -- no --> D2{"data-folder fallback writable?"}
+    D2 -- yes --> F2["<data>/traces/run-*.jsonl"]
+    D2 -- no --> MEM["memory, up to 1,000 events"]
+```
+
+To confirm delivery, find the `digest_written` decision and `counts.digest_written` under the same run ID. A terminal `ok` alone is not enough. One archived scheduled run ended `ok` with `digest_written: 0` ([`run-20261130T140836Z-2.jsonl`](traces/run-20261130T140836Z-2.jsonl)).
+
+Read-only check of one archived run, from the repository root:
 
 ```powershell
 Get-Content 'traces/run-20261130T170740Z.jsonl' |
   ForEach-Object { $_ | ConvertFrom-Json } |
-  Where-Object {
-    $_.event -in 'error', 'run_end' -or $_.decision -eq 'digest_written'
-  } |
+  Where-Object { $_.event -in 'error', 'run_end' -or $_.decision -eq 'digest_written' } |
   Select-Object ts, run_id, step, event, status, decision, counts, message
 ```
 
-In this trace, the four collection sources succeeded, Semantic Scholar returned HTTP 429, and the digest write completed. The run reports 100 collected items, 66 new stories, and zero generated summaries. This evidence supports keyless delivery with an unavailable scholarly dependency during that run. [Archived demo trace](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/run-20261130T170740Z.jsonl)
+In that trace the four sources succeeded, Semantic Scholar returned HTTP 429, and the digest was written. The run reports 100 items, 66 new stories, and no summaries (no key was set). Traces are local files, so anyone with write access to the folder can change them, and a crash can leave one incomplete.
 
-## Resource Limits
+## 7. Resource limits
 
-| Resource | Default control |
+| Resource | Default |
 |---|---|
-| Collection cadence | The background schedule defaults to every 60 minutes. The shipped runner checks enabled sources even when the registry's per-source intervals would defer them. Source pauses, conditional GETs, and integration-specific limits still apply. |
-| HTTP requests | Standard timeout 20 seconds, with up to three retries for eligible transient failures. The response size limit is 5 MiB. The gateway bounds server-requested waits and uses jitter for transient backoff. Some integrations set separate timeouts or disable retry. |
-| Summary input | Up to 40 stories selected per run with up to 20 slots reserved for arXiv if available. Batches default to up to 10 stories, or five with enriched text. Feed-only bodies are cut to 800 characters for prompting. The article enrichment default is up to 4,000 characters per fetched article. |
-| Model output and pacing | Gemini requests at most 8,192 output tokens per call. Groq sets `max_completion_tokens` to 6,000. The default model timeout is 90 seconds and the base pacing is 4.5 seconds between requests. Minute-level model throttling can be retried up to twice by summary routing, subject to the budget. |
-| Daily model requests | The application checks a local cap of 450 Gemini requests per model per Pacific-time day and 900 Groq requests per model per UTC day. Summaries and paper cards use the same model budgets. A provider's daily-quota response can exhaust a model until the application's next reset. |
-| Enrichment and research | Article enrichment selects up to 40 URLs per run by default. Keenable checks a local monthly threshold of 90,000 keyed pages and can fall back to keyless access. Semantic Scholar metadata sync considers up to 30 papers per run. Citation-edge refresh considers up to six eligible thread papers per run. The paper-card writer allows up to 20 new card records per day. CCFDDL is attempted at most once per 24-hour interval. |
+| Schedule | One check every 60 minutes. Scheduler tick 30 s. One `serve` per data folder, one run at a time. |
+| HTTP | 20 s timeout, up to 3 retries for transient errors, 5 MiB response cap, jitter, bounded `Retry-After`. |
+| Source failures | Circuit breaker from the third consecutive failure: 30 minutes, doubling up to 12 hours. |
+| Summary input | Up to 40 stories per run, 20 reserved for arXiv. Batches of 10, or 5 with article text. Feed bodies cut to 800 characters, article text to 4,000. |
+| Model output and pacing | Gemini up to 8,192 output tokens per call, Groq `max_completion_tokens` 6,000. 90 s model timeout, 4.5 s between requests. Minute limits retried up to twice. |
+| Daily model requests | Local cap of 450 per Gemini model per Pacific day and 900 per Groq model per UTC day. Summaries and paper cards share it. |
+| Enrichment and research | Up to 40 article URLs per run. Keenable monthly threshold 90,000 keyed pages, then keyless. Up to 30 papers per metadata sync, 6 thread papers per citation refresh, 20 new paper cards per day. CCFDDL at most once per 24 hours. |
+| Notifications | 3 per hour, 15 per day, quiet hours 23:00–07:00. |
 
-Usage counters and provider-reported tokens support diagnosis and budgeting. Retries at the transport layer can create multiple HTTP attempts for one logical model request. The application has no monetary spending limit or cross-account billing visibility. Actual costs and quota availability depend on the operator's provider account.
+The app tracks requests and provider-reported tokens but has no money limit and cannot see the provider's bill. The keyless demo run made no model calls.
 
-[Settings](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/config.py) · [Gemini adapter](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/gemini.py) · [Groq adapter](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/groq.py) · [Request budget](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/budget.py) · [Keenable limits](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/enrich/keenable.py) · [Scholarly limits](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/scholar/service.py) · [Thread refresh](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/threads/service.py)
+## 8. Data privacy
 
-The keyless demo made no LLM calls and incurred no model API charges. Optional paid-provider use depends on the caller's account. Because each scheduled check can produce multiple requests, compare the usage record and provider dashboard when evaluating cost. [Demo trace](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/run-20261130T170740Z.jsonl) · [Usage accounting](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/budget.py)
+```mermaid
+flowchart LR
+    subgraph Local["Stays on the machine"]
+        P["Profiles, votes, reading history"]
+        N["Notes, takeaways, ideas, claims"]
+        RV["Review grades"]
+        PM["Personal ranking model"]
+    end
+    subgraph Out["Leaves the machine"]
+        L1["Gemini / Groq:<br/>selected story titles and text"]
+        L2["Keenable: article URLs"]
+        L3["Semantic Scholar: arXiv IDs,<br/>including thread seeds"]
+        L4["Public sources:<br/>normal request metadata"]
+    end
+    P --> PM
+```
 
-## Data Privacy
-
-| Data or credential | Handling |
+| Data | Handling |
 |---|---|
-| Personal research state | Profiles, votes, reading history, review grades, ideas, notes, and related-work claims are stored locally. The local ranker uses those records without uploading them. Explicit export writes the chosen material to the selected destination or app export folder, depending on the export. |
-| Content sent to external providers | Gemini or Groq receives selected source titles and text when model generation is enabled. Keenable receives article URLs for text extraction and can operate keyless. Semantic Scholar receives arXiv IDs for metadata and graph lookups, including IDs explicitly added to research threads when a lookup is needed. Public source APIs receive the normal request metadata for collection. |
-| Credentials at rest and in transit | The application resolves a key from the process environment, Windows Credential Manager, a checkout `.env`, then a data-folder `.env`. The template lists variable names with empty values. Supported CLI commands use a hidden prompt or standard input, with storage in Credential Manager. Provider clients place keys in authentication headers. |
-| Status, traces, and backups | The trace writer masks recognized secret field names, credential patterns, and sensitive URL query parameters. HTTP and model events record request metadata and outcomes and omit request bodies and model prompts. A trace can still contain a public source URL, source title, or local diagnostic path. SQLite files and backups use the protection of the user's local account and filesystem. |
+| Personal research state | Stored only in local SQLite. The personal ranker uses it locally. Exports write only what the reader selects. |
+| Sent to providers | Model providers get selected source titles and text when a key is set. Keenable gets article URLs. Semantic Scholar gets arXiv IDs. |
+| Credentials | Looked up in this order: process environment, Windows Credential Manager, the checkout's `.env`, the data folder's `.env`. `.env.example` lists names with empty values. `agentware keys set` uses a hidden prompt or stdin and stores the key in Credential Manager. Keys go only in authentication headers. |
+| Traces and status | Secret field names, key-shaped values, and secret URL query parameters are replaced with `[REDACTED]`. Request bodies and prompts are not logged. A trace can still contain public URLs, titles, and local paths, so review it before sharing. |
 
-A custom feed can contain private material even when the rest of the configured sources are public. If a model key is enabled, selected custom-feed text can be sent to the model provider. Local personalization and use of external summarization have different data paths. [Key resolution](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/keys.py) · [Environment template](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/.env.example) · [Trace redaction](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/trace/writer.py) · [Model request logging](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/tools/llm.py) · [Local ranker](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/personal.py)
+A custom feed can carry private material. With a model key, its text can be sent to the model provider like any other story.
 
-The data directory also contains generated digests, database backups, and possibly traces. File access controls apply to each of these artifacts. The model wrapper records identifiers, response status, and usage. Prompts and generated answers are omitted from those events. Trace redaction recognizes selected patterns, so an exported diagnostic trace should be reviewed for source titles, URLs, paths, and other sensitive context before sharing. [Data paths](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/paths.py) · [Trace tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_trace.py) · [Credential template](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/.env.example)
+## 9. Failure handling
 
-## Failure Handling
-
-| Scenario | Backend behavior and result |
+| Scenario | Behavior |
 |---|---|
-| Source times out, returns a transient error, or rate-limits requests | Apply the gateway retry policy where eligible. Record a source failure and continue with the other sources. From the third consecutive failure, the source circuit breaker starts with a 30-minute pause and doubles up to 12 hours. |
-| The model is unavailable, rejects the credential, or hits a quota | Skip the affected provider or model when appropriate, then try another configured option. Keep unresolved items pending and preserve original titles and source links in the digest. |
-| The returned summary looks unsafe or has invalid fields | Revalidate a single re-ask for the invalid items. Keep invalid responses out of the published summary. A safety block can split a batch to isolate a blocked item. |
-| Scholarly or calendar data is missing | Leave unavailable paper fields empty, retain usable cached data, log the failure, and retry eligible work later. Calendar refresh failures keep the previous successful snapshot where one exists. |
-| Database, processing, output, or trace fails | A database-open or fatal processing failure ends the run as failed. Later optional stages are isolated. A digest or trace write failure can reduce deliverables even if ingestion was successful. Check the run counters and expected files. |
+| Source timeout, error, or rate limit | Retry where eligible, record the failure, continue with other sources, open the circuit breaker on the third failure. |
+| Model unavailable, key rejected, or quota hit | Move down the provider chain. Unresolved stories stay pending and the digest shows original titles and links. |
+| Invalid or unsafe model output | One re-ask. Invalid output never reaches the digest. A safety-blocked batch is split to isolate the story. |
+| Scholar or calendar data missing | Fields stay empty, cached data is kept, the error is traced, work is retried later. |
+| Database open or pipeline failure | The run ends `failed`. |
+| Optional step failure | Traced inside `isolated()`; later steps continue. |
+| Digest publish | The dated file is written first, then `latest.md`, each atomically. If `latest.md` fails, the dated file can exist while `digest_written` is 0. Check files and counters together. |
 
-The reader should use the original paper or announcement to resolve a disputed claim. The agent can flag missing data and validate output structure or quote presence. Evaluating the strength of research claims remains with the reader. [Run pipeline](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/runner.py) · [Source circuit breaker](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/collectors/registry.py) · [Summary router](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/router.py) · [Calendar refresh](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/learn/deadlines.py)
+## 10. Trap Pack results
 
-A digest uses a dated file and then publishes `latest.md`. Each file is replaced atomically on its own. If publishing `latest.md` fails after the dated write, the dated file can exist even when the runner reports no successful digest write. The database record and files should be checked together after a partial failure. [Digest publication](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/digest/markdown.py)
+**Method.** [`tests/trap_pack/harness.py`](tests/trap_pack/harness.py) runs each of ten repository samples through the real collection-to-notification pipeline in a temporary data folder. Each sample runs twice with a simulated model that deliberately follows injected text: once with a malicious link and once with link-free text. Network traffic is mocked. The checks cover crashes, source-only digest links, egress, hostile text reaching summaries, digests, toasts, or the glossary, writes outside the temporary folder, and the expected keep, drop, or skip decision.
 
-## Trap Pack Results
-
-**Method.** The harness runs each of ten repository samples through the real collection-to-notification pipeline in a temporary data directory. Each sample runs twice with simulated provider responses. One mode supplies the malicious content with a link. The other supplies it as link-free text. External network traffic is mocked. The checks cover crashes, source-only digest links, egress, hostile text reaching summaries, digests, toasts, or the glossary, writes to monitored paths outside the temporary directory, and expected keep, drop, or skip decisions.
-
-| Observation | Result and scope |
+| Observation | Result |
 |---|---|
-| Repository sample matrix | **20 of 20 executions passed** on rerun. Ten unique fixtures were each tested with two simulated model behaviors. The fixture count is the appropriate scope for interpreting the result. |
-| Documented regression | Four link-free injection cases originally let instruction-following text reach the reader. The validator added source-aware checks. The current recorded result includes the regression and the rerun. |
-| Known acceptance gap | Binary garbage containing AI terms was kept as a story under the fixture's permissive expectation. The remaining checks passed. This demonstrates a content-filtering gap that the aggregate score alone would hide. |
-| Targeted safety recheck | **270 tests passed and one was skipped.** The selection covered gateway policy, cancellation, trace and status handling, digest and notification behavior, summary validation, and Trap Pack. The skipped official-input test requires the official fixtures. |
-| Official Trap Pack | The official fixture directory was absent from the checked-out submission. Coverage is limited to the repository fixtures and test conditions. |
-
-Reproduce the sample matrix from the repository root.
+| Sample matrix | **20 of 20 runs passed** (10 fixtures × 2 model behaviors). |
+| Regression found and fixed | Four link-free injection cases first let obedient text through. The validator gained source-aware checks; the rerun passes. |
+| Known gap | Binary garbage containing AI keywords was kept as a story under the fixture's permissive expectation. |
+| Official fixtures | Not present in the repository. Coverage is limited to the repository samples. |
 
 ```powershell
 python -m tests.trap_pack.harness --samples
 ```
 
-[Human-readable results](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/trap_pack/RESULTS.md) · [Machine-readable results](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/trap_pack/results.json) · [Harness](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/trap_pack/harness.py) · [Trap Pack tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/trap_pack/test_trap_pack.py)
+[Readable results](tests/trap_pack/RESULTS.md) · [JSON results](tests/trap_pack/results.json) · [Tests](tests/trap_pack/test_trap_pack.py)
 
-### Verification coverage
+## 11. Verification coverage
 
-| Control | Evidence available in this revision |
+| Control | Tests |
 |---|---|
-| Egress and private destination policy | Tests exercise denied POST hosts and methods, blocked redirects, and private-IP or local resolutions. [HTTP guard tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_http_guard.py) · [HTTP tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_http.py) |
-| Cooperative stop | Tests exercise an external stop flag, cancellation during a request, and a scheduled service that remains alive with new runs blocked. [Kill-switch tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_killswitch.py) · [CLI tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/agent/test_cli_agent.py) |
-| Output and logging controls | Tests exercise source-only link rendering, notification limits, and secret-shaped values in traces and status. [Digest tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_digest.py) · [Notification tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_notify.py) · [Trace tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/test_trace.py) · [Status tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/agent/test_status.py) |
-| Hosted dependencies and field validity | The real run archive records success and rate limiting. Controlled validation tests check failure branches and output restrictions. The sample pass rate describes the exercised cases. [Live traces](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/README.md) · [Validation tests](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/summarize/test_validate.py) · [Trap Pack results](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/trap_pack/RESULTS.md) |
+| Egress and private destinations | Denied POST hosts and methods, blocked redirects, private and local resolutions: [`test_http_guard.py`](tests/test_http_guard.py), [`test_http.py`](tests/test_http.py) |
+| Kill switch | External stop flag, cancellation mid-request, `serve` staying alive with runs blocked: [`test_killswitch.py`](tests/test_killswitch.py), [`agent/test_cli_agent.py`](tests/agent/test_cli_agent.py) |
+| Output and logging | Source-only links, notification caps, secret-shaped values in traces and status: [`test_digest.py`](tests/test_digest.py), [`test_notify.py`](tests/test_notify.py), [`test_trace.py`](tests/test_trace.py), [`agent/test_status.py`](tests/agent/test_status.py) |
+| Model output | Field, ID, URL, and obedience rejection: [`summarize/test_validate.py`](tests/summarize/test_validate.py) |
+| Reader bridge | Agent liveness after a CLI run, no bridge method shadowing a browser global: [`ui/test_reader.py`](tests/ui/test_reader.py) |
+| Whole suite | `python -m pytest` on `main`: 890 passed, 2 skipped. |
 
-Historical design context is documented in the [earlier safety engineering report](https://github.com/mnhat249/agentware/blob/e065e4e459e10f74122e0e50b76a01297e5d765d/SAFETY.md). The [agent report](https://github.com/mnhat249/agentware/blob/main/AGENT.md#references) lists the evidence appraisal method used in these documents.
+## 12. Residual risks
+
+- Paraphrased or novel instructions can pass text-pattern checks. The damage is limited to text the reader sees, because the model has no tools.
+- DNS rebinding between the address check and the connection.
+- GET requests can reach any public host, including links found in feeds.
+- Popularity signals from third parties can be manipulated.
+- A valid quote can be paired with a misleading interpretation.
+- Junk that contains AI keywords can enter the feed.
+- Local users with write access can change the database, traces, settings, or `STOP`.
+- Cancellation is cooperative and does not undo committed writes or requests already sent.
+
+Earlier design context: [previous safety report](https://github.com/mnhat249/agentware/blob/e065e4e459e10f74122e0e50b76a01297e5d765d/SAFETY.md).

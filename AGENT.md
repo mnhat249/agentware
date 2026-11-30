@@ -1,191 +1,572 @@
 # Agentware Agent Report
 
-**Version** 0.1.0 · **Submission track** Research & Study · **Scope** Windows desktop application and background agent
+**Version** 0.1.0 · **Submission track** Research & Study · **Platform** Windows 10/11 desktop app plus a background agent · **License** MIT
 
-Start with the [Architecture](#3-architecture), [Agent Workflow](#4-agent-workflow), and [Decision-making](#5-decision-making) sections for the implementation. The [safety report](https://github.com/mnhat249/agentware/blob/main/SAFETY.md) covers trust boundaries, cancellation, resource limits, and test evidence.
+Agentware is a Windows agent that keeps a reader up to date on AI research and news. It checks papers, lab blogs, model releases, repositories, and community discussion in the background. It merges duplicate coverage, filters noise, ranks what is left, and writes an English briefing that links back to the original sources. A desktop reader then turns that briefing into research work: saving, following, comparing, reviewing, and exporting.
 
-## 1. Agent Overview
+This report explains how the agent is built and how one run flows from trigger to result. [SAFETY.md](SAFETY.md) covers trust boundaries, guardrails, the kill switch, the audit trail, and test evidence.
 
-Agentware helps people keep up with AI research and news across papers, lab blogs, model releases, repositories, and community discussions. These sources overlap, use different popularity signals, and rarely explain why an item deserves the reader's attention. Agentware checks the sources in the background, merges duplicate coverage, filters low-quality items, and produces a ranked English briefing with links to original material.
+**Contents**
 
-The primary audience is students, graduate researchers, and practitioners who follow AI developments on a Windows computer. The reader connects discovery to research work. Users can save a paper with a reason, follow a topic through a research thread, inspect an abstract-backed paper card, compare papers, record takeaways, and export references, ideas, or conference deadlines. A fresh installation can produce a briefing from public sources before the user has supplied any stories, reading history, or model credentials. [Project README](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/README.md)
+1. [Agent overview](#1-agent-overview)
+2. [Track](#2-track)
+3. [Architecture](#3-architecture)
+4. [Code structure](#4-code-structure)
+5. [Agent workflow](#5-agent-workflow)
+6. [Scheduling and control](#6-scheduling-and-control)
+7. [Decision-making](#7-decision-making)
+8. [Reader workflows](#8-reader-workflows)
+9. [Models](#9-models)
+10. [Tools and integrations](#10-tools-and-integrations)
+11. [Permissions](#11-permissions)
+12. [State management](#12-state-management)
+13. [Error handling](#13-error-handling)
+14. [Autonomy](#14-autonomy)
+15. [Running it](#15-running-it)
+16. [Known limits](#16-known-limits)
+
+## 1. Agent overview
+
+| Question | Answer |
+|---|---|
+| Who is it for? | Students, graduate researchers, and practitioners who follow AI on a Windows computer. |
+| What problem does it solve? | AI news is spread over many sources that overlap, use different popularity signals, and rarely say why an item matters. Reading all of them by hand takes hours a week. |
+| What does the agent do on its own? | On each check it collects from 21 sources, normalizes items, merges duplicates, filters junk and off-topic posts, ranks stories, optionally writes validated summaries, looks up paper metadata, writes a Markdown digest, and sends capped local notifications. |
+| What does the reader do? | Reads the briefing, saves stories with a reason, follows topics through research threads, compares papers, reviews terms and takeaways, and exports BibTeX, Obsidian notes, or conference deadlines. |
+| What does it need to start? | Nothing. A fresh install with an empty data folder produces a ranked briefing from public sources. A Gemini or Groq key adds English summaries but is optional. |
 
 ## 2. Track
 
-Agentware enters the Agentware 2026 hackathon in **Research & Study**, as declared in the submission manifest. The two internal implementation tracks covered paper research and reader memory. The submission covers the complete system, including collection, ranking, unattended operation, safeguards, and the reader. [Submission manifest](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/.agentware.toml) · [Feature depth plan](https://github.com/mnhat249/agentware/blob/e065e4e459e10f74122e0e50b76a01297e5d765d/docs/DEPTH-PLAN.md)
+Agentware enters the Agentware 2026 hackathon in **Research & Study**, as declared in [`.agentware.toml`](.agentware.toml). Development ran in two internal tracks, paper research and reader memory. The submission covers the full system: collection, ranking, unattended operation, safeguards, and the reader.
 
 ## 3. Architecture
 
-Agentware separates a Python background runner from a React and TypeScript desktop reader. The two share a local SQLite database. The reader runs inside pywebview on Windows with Edge WebView2 and accesses Python through a bridge with defined operations.
+Agentware has two processes that share one local SQLite database.
 
-| Layer | Responsibility |
-|---|---|
-| Entry points and scheduling | The CLI runs a single check or starts `serve`. The desktop reader can start the background process and issue a **Check now** request. The scheduler reads persisted control state and dispatches the same run pipeline. |
-| Collection and curation | Source-specific collectors normalize public items. A shared HTTP gateway applies network policy, caching, retry limits, and trace capture. The Python pipeline clusters items, filters junk, assigns fields and topics, and ranks stories. |
-| Optional generation and scholarly metadata | A model router produces bounded, structured summaries. The scholar subsystem retrieves paper metadata, repository and artifact links, and citation relationships. The paper-card writer verifies quoted excerpts against stored source text. |
-| Local data and delivery | SQLite stores stories, source links, run outcomes, and reader state. The digest writer emits Markdown files. Notification rules control Windows toasts, and status and trace files feed Activity and CLI monitoring. |
-| Reader and research tools | The bridge supplies Today, Saved, Activity, Threads, Compare, Review, Ideas, and Deadlines. It handles explicit reader actions, file exports, and opening links from known records. |
+- **The agent** (`agentware serve`, or `agentware run --once`) is a Python process. It owns the schedule, the run pipeline, all network access, and the digest.
+- **The reader** (`python -m agentware.ui`) is a pywebview window over Microsoft Edge WebView2. It shows a React and TypeScript interface and calls Python through one bridge object, `ReaderBridge`. It can start the agent and ask it for a check, but it never runs the pipeline itself.
 
-[Runner](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/runner.py) · [Scheduler](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/scheduler.py) · [Desktop shell](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/shell.py) · [Reader bridge](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader.py) · [Store](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/store/db.py)
+```mermaid
+flowchart LR
+    subgraph Reader["Reader process: python -m agentware.ui"]
+        UI["React UI<br/>src/ui/web"]
+        BR["ReaderBridge<br/>ui/reader.py + mixins"]
+        UI -- "window.pywebview.api.*" --> BR
+    end
 
-### Control path and persistent data
+    subgraph Agent["Agent process: agentware serve"]
+        SCH["Scheduler<br/>agent/scheduler.py"]
+        RUN["Runner<br/>agent/runner.py"]
+        GW["HTTP gateway<br/>tools/http.py"]
+        SCH --> RUN
+        RUN --> GW
+    end
 
-The desktop webview calls named methods on the Python reader bridge. A check request goes from `ReaderBridge.check_now()` to `AppService.run_now()`, which sets `agent.run_now` in SQLite if the request is accepted. The background scheduler reads that flag, along with `agent.paused` and `agent.next_run_at`, before calling `runner.run_once()`. A CLI one-shot calls the same runner directly. The CLI holds a process lock for `serve` in each data directory, and the scheduler has a separate guard against overlapping its own ticks. [Desktop request](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader.py) · [App service](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/app/service.py) · [CLI and service lock](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/cli.py)
+    subgraph Local["Data folder: %LOCALAPPDATA%/Agentware"]
+        DB[("agentware.db<br/>SQLite, WAL")]
+        ST["status.json"]
+        STOP["STOP flag"]
+        DG["digests/*.md"]
+        TR["traces/*.jsonl"]
+    end
 
-| Record or file | Identity and use |
-|---|---|
-| Raw item | The pair `(source_id, external_id)` is unique. Repeat collection updates that source item. The row carries the original URL, fetched text, canonical URL, entity key, metric, and filtering disposition. |
-| Story and provenance | A local story ID links the cluster to raw items through `story_items` and source URLs through `story_sources`. This lets one story retain distinct mentions across providers. |
-| Summary and research facts | Summary state is keyed by story ID. Paper metadata and quote cards are keyed by normalized arXiv ID. Citation edges are indexed by the looked-up paper, relationship direction, and linked record. The reader joins these records to show what is available for a story. |
-| Run and reader state | The run ID ties the database run record to the status snapshot and JSONL trace. Reading state and feedback are stored separately from the source records, with votes scoped to a profile. |
+    subgraph Net["Internet"]
+        SRC["Sources<br/>arXiv, HF, HN, GitHub,<br/>Bluesky, RSS"]
+        LLM["Gemini / Groq"]
+        EXT["Semantic Scholar,<br/>Keenable, CCFDDL"]
+    end
 
-[SQLite schema](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/store/schema.sql) · [Paper storage](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/store/papers.py) · [Reader migration](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/store/0005_reader_features.sql)
-
-## 4. Agent Workflow
-
-```text
-CLI, scheduler, or desktop request
-  -> collect and store source items
-  -> curate, group, and rank stories
-  -> validate optional summaries and refresh available paper metadata
-  -> maintain local state and refresh eligible deadlines
-  -> publish the Markdown digest and send eligible local notifications
-  -> record the run outcome and counters
+    BR -- "start serve" --> SCH
+    BR -- "agent.run_now, agent.paused" --> DB
+    BR -- "write / delete" --> STOP
+    BR -- "poll" --> ST
+    BR -- "reader state" --> DB
+    SCH -- "read control flags" --> DB
+    RUN --> DB
+    RUN --> ST
+    RUN --> DG
+    RUN --> TR
+    RUN -.->|check| STOP
+    GW --> SRC
+    GW --> LLM
+    GW --> EXT
 ```
 
-1. **Trigger.** Start a check with `agentware run --once`, a due background interval, or **Check now** in the desktop app. The runner loads settings, opens and migrates the database if needed, assigns a run ID, starts a trace, and checks the kill switch. The offline `--dry-run` path records setup and status without contacting sources.
-2. **Collect.** Poll the enabled sources that are not under an active pause. The shipped runner forces these checks when it is triggered, including by the background schedule. Each collector converts its response into a common record with source identity, a link, title, timestamp when available, and engagement data where the source provides it. Conditional GETs can return an unchanged response. Failed sources are recorded individually.
-3. **Curate.** Store raw items, merge repeated coverage into stories, apply junk and relevance rules, and place eligible low-engagement items on probation. Compute the baseline score and store each story's links and decisions.
-4. **Summarize and enrich.** When providers are available, select a bounded batch of stories and obtain article text through the enrichment chain. Submit structured summary requests, validate each response, and rerank affected stories. Fetch scholarly metadata for eligible arXiv IDs and cache eligible paper details, verified quote cards, and thread citation links as available.
-5. **Maintain state and publish.** Run due retention and backup work, maintain the reading queue, and refresh the conference cache when eligible. Write a timestamped Markdown digest and update `digests/latest.md`. Send any eligible local notifications and persist the terminal run status and counters.
-6. **Inspect the result.** Activity shows what each source contributed and recent outcomes. The digest links back to original sources, and the trace records how the run reached its result. With the digest's default settings, the main list contains up to 20 stories and the separate arXiv section can contain up to 15 papers.
+The two processes never call each other directly. The reader steers the agent only through three shared signals: control rows in the SQLite `settings` table (`agent.run_now`, `agent.paused`, `agent.next_run_at`), the `STOP` file, and the `status.json` snapshot that the agent writes and the reader polls. This keeps the agent running when the window is closed and lets the CLI and the window control the same agent.
 
-The empty-sandbox demo, run `r_20261130T170740Z_c399`, processed 100 items from arXiv, Hugging Face, Hacker News, and OpenAI RSS in 17.947 seconds of recorded run time. It saved 66 new stories and wrote a digest with 20 main stories and six papers. The trace records zero generated summaries or paper cards. Semantic Scholar returned HTTP 429. These counts describe one run under the demo configuration. [Workflow source](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/runner.py) · [Demo trace](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/run-20261130T170740Z.jsonl)
+| Layer | Responsibility | Main modules |
+|---|---|---|
+| Entry points | CLI commands, the `serve` loop, and the desktop window | `cli.py`, `agent/scheduler.py`, `ui/shell.py` |
+| Run orchestration | One run from start to `run_end`, with status, trace, and kill-switch checks | `agent/runner.py`, `agent/status.py`, `agent/contracts.py` |
+| Collection | Source-specific collectors that produce typed items through one gateway | `collectors/*`, `tools/http.py`, `tools/cache.py` |
+| Curation | Canonical URLs, junk rules, deduplication, fields, ranking | `pipeline/*` |
+| Generation | Article text, prompt building, provider chain, validation, paper cards | `enrich/*`, `summarize/*`, `tools/llm.py` |
+| Research data | Paper metadata, citation graph, threads, deadlines | `scholar/*`, `threads/*`, `learn/deadlines.py` |
+| Delivery | Markdown digest and Windows toasts | `digest/markdown.py`, `notify/*` |
+| Safety | Egress policy, kill switch, trace redaction | `safety/*`, `trace/writer.py` |
+| Storage | SQLite connection, migrations, repositories, retention | `store/*` |
+| Reader | Bridge, reader features, exports | `ui/*`, `app/*`, `learn/*`, `export/*`, `glossary/*` |
 
-### Trigger behavior and handoffs
-
-| Entry point | Work performed |
-|---|---|
-| `run --once` | Executes the pipeline directly with the CLI trigger. A dry run opens local state and records a trace with network activity skipped. A run with `--sources-only` stops after collection. |
-| `serve` | Checks the persisted schedule and control flags on a 30-second tick by default. If a sleep gap exceeds three ticks, a due scheduled check gets a default 60-second wake grace period before a single run. |
-| Desktop **Check now** | Starts the background service if needed, then requests a scheduled cycle through SQLite. The bridge reports paused, killed, or already-running conditions when they prevent a new request. |
-
-The collector records its HTTP cache validators only after successfully storing the response's items. Failed ingestion discards pending validators, so retrieval can be attempted again. The processing stage then uses stored item IDs, persists the merge or filtering result, and passes eligible story IDs to the summary router. When a validated summary adds importance or removes an ambiguous off-topic story, the runner recomputes the ranking. [Collection registry](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/collectors/registry.py) · [Pipeline](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/run.py) · [Runner](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/runner.py)
-
-The summary router combines those candidates with pending stories that are still eligible in SQLite. It reserves arXiv slots within the run limit and leaves excess work pending. If no hosted model key is present, it records the reason and skips the summary enrichment and model-call stages. Scholarly lookup continues as a separate stage. The digest then writes a dated file followed by `latest.md`, using atomic replacement for each file. [Summary router](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/router.py) · [Digest writer](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/digest/markdown.py)
-
-## 5. Decision-making
-
-### Story identity, relevance, and ranking
-
-- **Deduplication.** The pipeline tries a canonical URL, a known entity key such as an arXiv ID or repository, RapidFuzz title similarity, and optional local embedding similarity. The title and embedding stages use a 72-hour candidate window. The title stage requires a score of at least 90 and applies checks for conflicting entities and differing numbers. The embedding threshold is 0.82 cosine similarity when the local model is available.
-- **Filtering.** Rules flag spam, ads, giveaways, hiring, webinars, and courses. General-interest sources use strong and weak AI keyword matches. Weak matches may be sent for model judgment when they are summarized. Source-specific engagement thresholds can place near-misses on 72-hour probation. The pipeline can reconsider them when engagement or corroborating coverage changes. Direct arXiv items have a paper-specific exemption from the junk-word rules.
-- **Global ranking.** The default score blends 70% engagement and 30% validated importance, increases with the number of distinct sources, and decays with age. Engagement is a percentile within the source kind and the story uses the strongest available item signal. The ranker substitutes an importance of 3 out of 5 when no valid value is stored. Among eligible stories in the seven-day ranking window, the top 5% are Hot and the top 20% include Hot and Notable. Stories seen only via arXiv are excluded from these news labels.
-- **Personal ranking.** Today can blend the global percentile at 80% and a local relevance percentile at 20% for the active profile. It uses profile text, collected seed papers, and explicit Like or Dislike votes. A TF-IDF and logistic regression model is fit locally when the training data supports it. Cold-start and sparse-feedback cases use text similarity or the global order. Explanations cite the matching profile terms, a seed, or a liked story. These are relevance signals and ranking heuristics. [Deduplication](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/dedupe.py) · [Filter](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/filter.py) · [Global ranker](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/rank.py) · [Personal ranker](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/personal.py)
-
-### Ranking mechanisms
-
-The global score uses the following defaults.
+## 4. Code structure
 
 ```text
-quality = 0.70 * engagement_percentile + 0.30 * (importance / 5)
+agentware/
+├── AGENT.md, SAFETY.md, README.md, LICENSE, pyproject.toml, .agentware.toml, .env.example
+├── src/
+│   ├── agentware/                 Python package (the agent and the bridge)
+│   │   ├── cli.py                 run, serve, watch, stories, summarize, status, stop, resume, embed, ui, keys
+│   │   ├── config.py              Settings (pydantic) loaded from settings.toml
+│   │   ├── paths.py               data folder, traces folder, STOP file, backups
+│   │   ├── keys.py, keys_cli.py   key lookup: env, Credential Manager, .env
+│   │   ├── agent/                 runner, scheduler, status snapshot, contracts
+│   │   ├── collectors/            arxiv, huggingface, hackernews, github, bluesky, rss, registry, feeds.toml
+│   │   ├── tools/                 HTTP gateway, HTTP cache, LLM call wrapper
+│   │   ├── safety/                egress allowlist, kill switch
+│   │   ├── pipeline/              canonical, filter, dedupe, embed, fields, rank, importance, personal, run
+│   │   ├── enrich/                article text: Keenable, local extraction
+│   │   ├── summarize/             router, prompt, gemini, groq, schema, validate, quotes, paper_card, budget
+│   │   ├── scholar/               Semantic Scholar, Hugging Face links, citation graph, rate limiter
+│   │   ├── threads/               research threads, BM25 matching, related-work board
+│   │   ├── learn/                 queue, review, reflection, ideas, deadlines, reader state
+│   │   ├── glossary/              106 curated terms (terms.toml), seeding, search, validation
+│   │   ├── digest/                Markdown digest writer
+│   │   ├── notify/                toast policy and sender
+│   │   ├── export/                BibTeX, Obsidian, atomic file writes
+│   │   ├── store/                 db.py, migrations.py, schema.sql + 0002–0008, repositories, retention
+│   │   ├── trace/                 JSONL trace writer with redaction
+│   │   ├── app/                   services shared by CLI and reader: service, monitor, feedback, profiles
+│   │   └── ui/                    shell (window), bridge, ReaderBridge + PaperBridgeMixin + LearnBridgeMixin, static/
+│   └── ui/web/                    React + Vite source (Figma Simple Design System, MIT)
+│       └── src/screens/           Today, Story, Saved, Following, Threads, Compare, Review, Ideas, Deadlines, Activity, Setup, Settings
+├── tests/                         pytest suite, including tests/trap_pack
+└── traces/                        archived JSONL traces of real runs
+```
+
+How the modules depend on each other:
+
+```mermaid
+flowchart TD
+    CLI["cli.py"] --> SCHED["agent/scheduler"]
+    CLI --> RUNNER["agent/runner"]
+    SHELL["ui/shell"] --> READER["ui/reader: ReaderBridge"]
+    READER --> APP["app/service, app/monitor"]
+    READER --> LEARN["learn, threads, export, glossary"]
+    SCHED --> RUNNER
+    RUNNER --> COLL["collectors/registry"]
+    RUNNER --> PIPE["pipeline/run"]
+    RUNNER --> SUMM["summarize/router"]
+    RUNNER --> SCHOL["scholar/service"]
+    RUNNER --> DIG["digest/markdown"]
+    RUNNER --> NOTI["notify/policy"]
+    COLL --> HTTP["tools/http: gateway"]
+    SUMM --> ENR["enrich"]
+    SUMM --> LLM["tools/llm"]
+    ENR --> HTTP
+    LLM --> HTTP
+    SCHOL --> HTTP
+    HTTP --> EGR["safety/egress"]
+    HTTP --> KS["safety/killswitch"]
+    RUNNER --> KS
+    RUNNER --> TRACE["trace/writer"]
+    COLL --> STORE["store"]
+    PIPE --> STORE
+    SUMM --> STORE
+    SCHOL --> STORE
+    APP --> STORE
+    LEARN --> STORE
+```
+
+Every outbound request in the agent goes through `tools/http.py`. Collectors, enrichment, model clients, Semantic Scholar, and the deadline feed all receive the same gateway object, so the egress policy, kill switch, size limit, retries, and trace logging apply to all of them.
+
+## 5. Agent workflow
+
+### 5.1 Triggers
+
+```mermaid
+flowchart LR
+    A["agentware run --once"] -->|"trigger = cli"| R["runner.run_once()"]
+    B["serve: next_run_at is due"] -->|"trigger = scheduled"| R
+    C["Reader: Check now"] --> D["ReaderBridge.check_now()"]
+    D --> E{"paused?"}
+    E -- yes --> F["report paused, no request"]
+    E -- no --> G["ensure_agent(): start serve if not alive"]
+    G --> H["AppService.run_now(): agent.run_now = 1"]
+    H --> I["serve reads the flag on its next tick"]
+    I -->|"trigger = run_now"| R
+```
+
+| Entry point | What happens |
+|---|---|
+| `agentware run --once` | Runs one cycle in the current process and exits. `--dry-run` opens local state and writes a trace without network calls. `--sources-only` stops after collection. Exit codes: 0 ok, 1 error, 3 killed. |
+| `agentware serve` | Takes `serve.lock` in the data folder (a second `serve` exits with code 4), then ticks every 30 seconds and starts a run when `agent.next_run_at` is due. The default interval is 60 minutes. |
+| Reader **Check now** | Starts `serve` if no agent process is alive, then sets `agent.run_now`. If checks are paused it returns `paused` instead of silently queuing. |
+
+### 5.2 One run, step by step
+
+`runner.run_once()` performs one cycle. It never raises for a failing step. The outcome carries the status.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant T as Trigger
+    participant R as Runner
+    participant K as KillSwitch
+    participant G as HTTP gateway
+    participant DB as SQLite
+    participant S as status.json
+    participant TR as Trace JSONL
+
+    T->>R: run_once(trigger)
+    R->>R: load settings, new run_id r_UTCSTAMP_HEX
+    R->>S: begin_run(run_id)
+    R->>DB: connect and migrate
+    R->>K: start_watcher (poll 0.5 s)
+    R->>TR: open trace, emit run_start
+    R->>DB: start_run(run_id, trace_file)
+    R->>K: check()
+    R->>G: collect from enabled sources
+    G-->>R: typed items per source
+    R->>DB: store raw items, then save HTTP validators
+    R->>K: check()
+    R->>DB: pipeline: canonicalize, filter, dedupe, fields, rank
+    R->>K: check()
+    R->>G: summarize (only with a model key)
+    R->>DB: store validated summaries, rerank if needed
+    R->>K: check()
+    R->>G: scholar: metadata, paper cards, thread links
+    R->>K: check()
+    R->>DB: maintenance: queue, history, retention, backup
+    R->>G: refresh conference deadlines when due
+    R->>K: check()
+    R->>R: write dated digest, then latest.md
+    R->>K: check()
+    R->>R: notify: capped toasts, review reminder
+    R->>DB: finish_run(status, counts)
+    R->>TR: emit run_end(status, counts, ms)
+    R->>S: end_run(idle or killed)
+```
+
+| Step | Module | What it does | If it fails |
+|---|---|---|---|
+| Setup | `agent/runner.py` | Loads settings, opens and migrates the database, assigns the run ID, starts the stop watcher and the trace, records the run in `runs`. | A store error ends the run as `failed` before any network call. |
+| Collect | `collectors/registry.py` | Polls every enabled source that is not paused by its circuit breaker. A triggered run ignores per-source intervals but respects pauses. Each collector returns items with source ID, external ID, URL, title, time, and a metric when the source has one. Conditional GETs can return "not modified". | Each source fails alone. A fatal registry error fails the run. |
+| Pipeline | `pipeline/run.py` | Per item: canonical URL and entity key → tombstone check → junk, allowlist, and popularity gate (with probation) → dedupe into a story → display title and fields. Then ranks all recent stories. | Fails the run. |
+| Summarize | `summarize/router.py` | Selects up to 40 stories (20 places reserved for arXiv), fetches article text, sends delimited prompts down the provider chain, validates each answer, and stores it. Without a key it records why and skips. | Traced. Stories stay pending and the run continues. |
+| Rerank | `pipeline/rank.py` | When summaries add importance or mark a story off-topic, recomputes the ranking. | Traced, previous ranking kept. |
+| Scholar | `scholar/service.py`, `summarize/paper_card.py`, `threads/service.py` | Batch metadata for new arXiv IDs, quote-checked paper cards, references and citations for thread papers. | Traced, retried in a later run. |
+| Maintenance | `learn/queue.py`, `learn/state.py`, `store/retention.py` | Expires old Someday items, trims reader history, removes old unsaved stories, takes the weekly backup. | Traced, retried later. |
+| Deadlines | `learn/deadlines.py` | Refreshes the CCFDDL conference feed at most once per 24 hours. | Old cache kept. |
+| Digest | `digest/markdown.py` | Writes `digests/digest-YYYYMMDD-HHMM.md` and then `digests/latest.md`, each atomically. Main list up to 20 stories, separate arXiv section up to 15 papers. | Traced. `digest_written` stays 0. |
+| Notify | `notify/policy.py` | Sends Windows toasts for eligible stories under the hourly and daily caps and quiet hours. May add a review reminder. | Traced. |
+| Finish | `agent/runner.py` | Records the final status and counters, emits `run_end`, and sets the status snapshot to idle or killed. | A failed `finish_run` turns `ok` into `failed`. A killed run stays killed. |
+
+Between steps the runner calls `killswitch.check()`. Steps after the pipeline run inside `isolated()`, which traces any exception and moves on to the next step. Only the kill switch escapes `isolated()`. So a broken optional stage cannot take away the digest, and a stop request always ends the run.
+
+### 5.3 Inside the pipeline
+
+```mermaid
+flowchart TD
+    I["Raw item"] --> C["Canonical URL + entity key<br/>arXiv ID, repo, model id"]
+    C --> TB{"Tombstoned?"}
+    TB -- yes --> X1["drop: removed earlier by retention"]
+    TB -- no --> J{"Junk rules and AI relevance"}
+    J -- "spam, ads, hiring, courses" --> X2["drop with reason"]
+    J -- "weak AI match" --> AMB["keep as ambiguous<br/>model may judge later"]
+    J -- ok --> P{"Popularity gate"}
+    AMB --> P
+    P -- "below threshold" --> PR["probation 72 h"]
+    P -- ok --> D{"Dedupe"}
+    D -- "same canonical URL" --> M["merge into story"]
+    D -- "same entity key" --> M
+    D -- "title fuzz >= 90 within 72 h" --> M
+    D -- "embedding cosine >= 0.82, optional" --> M
+    D -- "no match" --> N["new story"]
+    M --> F["display title from most authoritative source<br/>fields from the whole cluster"]
+    N --> F
+    F --> RK["rank all stories of the last 7 days"]
+```
+
+Items are processed in source-authority order, so a lab blog or arXiv entry usually supplies the story's display title even when Hacker News saw it first.
+
+### 5.4 Inside summarization
+
+```mermaid
+flowchart TD
+    S["Candidate story IDs<br/>this run + still pending"] --> SEL["Select up to 40<br/>20 reserved for arXiv"]
+    SEL --> K{"Any model key?"}
+    K -- no --> SKIP["record reason, leave pending"]
+    K -- yes --> TXT["Article text chain:<br/>fresh cache → Keenable → local extraction → feed text"]
+    TXT --> PB["Prompt builder:<br/>opaque IDs, URLs masked, angle brackets neutralized,<br/>items in delimited untrusted blocks"]
+    PB --> CH["Provider chain:<br/>gemini-3.5-flash-lite → gemini-3.1-flash-lite →<br/>openai/gpt-oss-20b → llama-3.1-8b-instant"]
+    CH --> V{"Local validation:<br/>IDs, fields, lengths, allowed values,<br/>no URLs, no instruction-following"}
+    V -- valid --> W["store summary, importance, tags,<br/>glossary candidates"]
+    V -- invalid --> RA["re-ask once"]
+    RA --> V2{"valid?"}
+    V2 -- yes --> W
+    V2 -- no --> PEND["keep pending<br/>digest shows original title + links"]
+```
+
+The chain skips a provider without a key, a model over its daily cap, a model that reported quota exhaustion, and a provider that rejected its key during this run. A safety-blocked batch is split so one blocked story does not block the rest.
+
+### 5.5 Observed run
+
+The empty-sandbox run `r_20261130T170740Z_c399` started from an empty data folder with no model key. It processed 100 items from arXiv, Hugging Face, Hacker News, and OpenAI RSS in 17.9 seconds. It saved 66 new stories and wrote a digest with 20 main stories and six papers. Semantic Scholar returned HTTP 429 and the run still finished `ok` with the digest written. See [`traces/run-20261130T170740Z.jsonl`](traces/run-20261130T170740Z.jsonl). These numbers describe that one run under its configuration.
+
+## 6. Scheduling and control
+
+`serve` runs `Scheduler.tick()` every 30 seconds. Each tick reads the persisted control state and decides what to do.
+
+```mermaid
+flowchart TD
+    T["tick every 30 s"] --> R["read agent.paused, agent.run_now,<br/>agent.next_run_at from SQLite"]
+    R --> KS{"STOP file present?"}
+    KS -- yes --> K1["status = killed<br/>drop run_now as skipped"]
+    KS -- no --> P{"paused?"}
+    P -- yes --> P1["status = paused<br/>drop run_now as skipped"]
+    P -- no --> B{"run already in progress?"}
+    B -- yes --> B1["skip: run_now is not queued"]
+    B -- no --> D{"run_now, or next_run_at <= now?"}
+    D -- no --> I["status = idle"]
+    D -- yes --> W{"woke from sleep, gap > 3 ticks,<br/>and not run_now?"}
+    W -- yes --> G["wait 60 s grace in 1 s slices"]
+    G -- "STOP or exit during grace" --> K1
+    G -- ok --> RUN
+    W -- no --> RUN["run_once(trigger)"]
+    RUN --> N["next_run_at = finish + interval<br/>status = idle"]
+```
+
+The scheduler protects the schedule against bad state. If `agent.next_run_at` is corrupt it runs now. If it lies more than one interval in the future (for example after a clock change) it is clamped to one interval. The last value the process decided is also kept in memory, so a failed database write cannot cause a burst of runs.
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle: serve starts
+    idle --> running: due or run_now
+    running --> idle: run_end ok or failed
+    running --> killed: STOP observed
+    idle --> paused: agent.paused = 1
+    paused --> idle: agent.paused = 0
+    idle --> killed: STOP written
+    paused --> killed: STOP written
+    killed --> idle: agentware resume removes STOP
+```
+
+| Control | Who sets it | Effect |
+|---|---|---|
+| `agent.run_now` | Reader **Check now** through `AppService.run_now()` | One run on the next tick. Dropped while paused, killed, or busy. |
+| `agent.paused` | Reader settings | No new scheduled runs. An active run continues. |
+| `STOP` file | `agentware stop`, reader **Stop the agent** | The active run aborts at its next check. No new runs until `agentware resume` or **Start again**. |
+| `serve.lock` | `serve` | One `serve` per data folder. Released by the OS if the process dies. |
+
+## 7. Decision-making
+
+### 7.1 Story identity and relevance
+
+- **Deduplication.** The pipeline tries, in order, a canonical URL, a known entity key (arXiv ID, GitHub repository, Hugging Face model), RapidFuzz title similarity, and optional local embedding similarity. Title and embedding matching look at a 72-hour candidate window. The title stage needs a score of at least 90 and refuses matches whose entities or numbers conflict. The embedding stage needs cosine similarity of at least 0.82 and runs only when the local model has been downloaded.
+- **Filtering.** Rules flag spam, ads, giveaways, hiring posts, webinars, and courses. General-interest sources must match AI keywords. A weak match is kept as ambiguous and can be judged off-topic by the model when it is summarized. Low-engagement items from community sources go on a 72-hour probation and can be reconsidered when engagement or a second source appears. Direct arXiv items are exempt from the junk-word rules.
+
+### 7.2 Global ranking
+
+```text
+quality           = 0.70 * engagement_percentile + 0.30 * (importance / 5)
 source_multiplier = 1 + 0.25 * ln(number_of_distinct_sources)
-score = quality * source_multiplier / (age_in_hours + 2)^1.5
+score             = quality * source_multiplier / (age_in_hours + 2) ^ 1.5
 ```
 
-Age is based on the latest available publication time within the cluster, with the first-seen time as a fallback. An item without an engagement metric uses a neutral score of 0.5. The desktop's Important view uses a separate set of signals, including Hugging Face upvotes, Hacker News points, GitHub star gains, and available influential citation counts. It persists up to ten daily slots. Reader relevance estimates affect the Today and Catch up views. The background digest uses the stored global ranking. [Global score](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/rank.py) · [Important and Catch up](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/importance.py) · [Reader briefing](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader.py)
+- Engagement is a percentile within the source kind. A story uses its strongest item. An item without a metric counts as 0.5.
+- Importance is the validated model value from 1 to 5. Without one, the ranker uses 3.
+- Age uses the newest publication time in the cluster, or the first-seen time.
+- Within the seven-day window the top 5% are labeled **Hot** and the top 20% **Notable**. Stories seen only on arXiv do not get these news labels.
 
-The personal model represents text with TF-IDF unigrams and bigrams. Likes and collected profile seeds serve as positive examples. Dislikes are explicit negatives, and a bounded sample of unread, unrated items can supply lower-weight negatives. If the classifier lacks training examples, the reader can still use similarity to profile terms or examples. Rating rounds can select items near the model's decision boundary. The ranker and its evidence labels run locally. [Personal ranker](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/pipeline/personal.py)
+The digest uses this stored global ranking.
 
-### Research and review
+### 7.3 Personal ranking
 
-Threads use local BM25 matching over recent stories, with higher weight for user-provided keywords than terms drawn from seed papers. The thread keeps a last-seen time to highlight new results. Followed authors and related papers depend on the available metadata and citation links. The user writes claims and chooses which papers to attach on the related-work board.
+The reader's Today view can blend 80% global percentile with 20% personal relevance for the active profile. The personal model runs locally in `pipeline/personal.py`:
 
-The summary builder gives each item an opaque ID, masks URLs, and delimits source text as untrusted data. The validator checks returned IDs, required fields, allowed values, lengths, and URL-like or instruction-following content. The digest joins links from stored source records. A paper card retains a generated field or self-check answer only when its normalized quote appears in the combined title and abstract and the generated text passes the local checks. Quote matching verifies the presence of an excerpt. Assessing whether it supports a claim requires reading the source. Glossary prerequisites use local matching. Daily review offers up to five due glossary or takeaway cards and uses the reader's grade to update the next due date. [Thread matching](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/threads/match.py) · [Summary validation](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/validate.py) · [Quote checks](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/quotes.py) · [Review scheduler](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/learn/review.py)
+- TF-IDF over unigrams and bigrams, with logistic regression.
+- Positives: liked stories and collected profile seed papers. Negatives: disliked stories, plus a small lower-weight sample of unread, unrated items.
+- With too little data it falls back to text similarity against the profile, then to the global order.
+- Each estimate carries a short reason (matching profile terms, a seed, or a liked story). Rating rounds can pick stories near the model's decision boundary.
 
-### Reader workflows
+The **Important** view uses separate signals (Hugging Face upvotes, Hacker News points, GitHub star gains, influential citations) and keeps up to ten daily slots. **Catch up** shows unread stories since a saved date.
 
-| User workflow | Backend steps and output |
+### 7.4 Research and grounding
+
+- **Threads** match recent stories with local BM25, weighting the reader's keywords above terms taken from seed papers.
+- **Paper cards** keep a generated field only if its supporting quote, after normalization, appears in the stored title and abstract. A quote match proves the excerpt exists in the source. Whether it supports the claim is for the reader to judge.
+- **Links** shown in the digest and reader always come from stored source records, never from model text.
+- **Daily review** offers up to five due glossary or takeaway cards. The reader's grade sets the next due date.
+
+## 8. Reader workflows
+
+```mermaid
+flowchart LR
+    TODAY["Today<br/>ranked briefing"] --> STORY["Story<br/>summary, sources, terms"]
+    STORY --> SAVE["Save<br/>Now / This week / Someday + reason"]
+    STORY --> TAKE["Takeaway"]
+    STORY --> IDEA["Idea"]
+    STORY --> VOTE["Like / Dislike"]
+    VOTE --> PERS["personal model"]
+    PERS --> TODAY
+    TAKE --> REV["Review<br/>daily cards"]
+    STORY --> PAPER["Paper card<br/>quote-checked"]
+    PAPER --> THREAD["Threads<br/>follow a topic"]
+    PAPER --> CMP["Compare 2–4 papers"]
+    THREAD --> BOARD["Related-work board"]
+    CMP --> BIB["BibTeX export"]
+    IDEA --> OBS["Obsidian export"]
+    DL["Deadlines<br/>CCFDDL"] --> ICS[".ics export"]
+    ACT["Activity<br/>status, runs, stop"]
+```
+
+| Workflow | Backend steps and output |
 |---|---|
-| **Research and cite** | Open a collected paper to read stored metadata and quote-checked card fields. Add an arXiv seed to a thread. Thread keywords and seed text feed local BM25 matching, while background metadata refresh can populate references and citations. **Compare** reads two to four stored papers side by side. The Related-work board attaches chosen papers to claims written by the reader. BibTeX uses usable provider records or generates entries from known metadata with deterministic citation keys for the same export set. |
-| **Read and remember** | Save a story to Now, This week, or Someday with a reason. Record a takeaway linked to the story. Daily Review draws from due glossary and takeaway cards. The user's grade changes the interval, ease, and next due date. Weekly Reflection uses recorded reading, saving, and liking activity. Catch up uses a persisted date window to show unread stories after an absence. |
-| **Write and plan** | Create an idea and link it to a story. Obsidian export updates Agentware-managed Markdown blocks and preserves text outside those blocks. Deadlines reads the cached CCFDDL feed, then creates an iCalendar file for the events the user selects. The desktop file picker supplies the destination for these exports. |
+| **Research and cite** | Open a paper to see stored metadata and quote-checked card fields. Add an arXiv seed to a thread. Thread keywords and seed text feed BM25 matching, and the background run fills in references and citations. **Compare** shows two to four stored papers side by side. The related-work board attaches chosen papers to claims the reader writes. BibTeX uses provider records or builds entries with deterministic keys. |
+| **Read and remember** | Save a story to Now, This week, or Someday with a reason. Record a takeaway. Daily Review draws due glossary and takeaway cards and reschedules them by grade. Weekly Reflection summarizes reading, saving, and liking. |
+| **Write and plan** | Create an idea linked to stories. Obsidian export updates only Agentware-managed blocks and keeps other text. Deadlines reads the cached CCFDDL feed and writes an `.ics` file for the selected events. The native file picker chooses the destination. |
+| **Monitor and control** | Activity polls the status snapshot, shows progress and new stories per source, lists recent runs, and offers **Check now**, **Stop the agent**, and **Start again**. |
 
-[Paper bridge](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader_paper.py) · [BibTeX export](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/export/bibtex.py) · [Review](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/learn/review.py) · [Reader export bridge](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader_learn.py) · [Obsidian writer](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/export/obsidian.py)
+## 9. Models
 
-## 6. Models
-
-| Model or method | Role in the release |
+| Model or method | Role |
 |---|---|
-| Google Gemini `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite` | Primary configured models for English summaries, bounded importance and tag suggestions, glossary candidates, and quote-backed paper cards. |
-| Groq `openai/gpt-oss-20b`, then `llama-3.1-8b-instant` | Fallback models for the same tasks. The Groq adapter requests strict JSON Schema for supported GPT-OSS models and JSON-object output for the configured Llama fallback. |
-| `BAAI/bge-small-en-v1.5` via FastEmbed | Optional local embeddings for near-duplicate detection. The operator explicitly downloads the model with `agentware embed --download`. A scheduled check never downloads it. |
-| scikit-learn TF-IDF and logistic regression | Local preference estimation for reader profiles. Profile descriptions, feedback, and ranking inputs remain on the machine. |
+| Google Gemini `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite` | Primary models for English summaries, bounded importance and tags, glossary candidates, and paper cards. |
+| Groq `openai/gpt-oss-20b`, then `llama-3.1-8b-instant` | Fallbacks for the same tasks. GPT-OSS uses strict JSON Schema output, the Llama fallback uses JSON-object output. |
+| `BAAI/bge-small-en-v1.5` via FastEmbed | Optional local embeddings for near-duplicate detection. Downloaded only by `agentware embed --download`, never by a scheduled run. |
+| scikit-learn TF-IDF + logistic regression | Local personal relevance. Profiles and votes never leave the machine. |
 
-The hosted chain skips providers without a key and models that have hit applicable local limits. Summary defaults are up to 40 stories per run, including up to 20 reserved places for arXiv when available. The paper-card writer uses the same provider chain and allows up to 20 new card records per day. The configured order and application budgets are release settings, and actual provider quotas depend on the account. The user can run collection, filtering, ranking, and digest writing with summaries pending. An archived desktop-triggered run records successful Gemini requests and 40 accepted summaries. [Model defaults](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/config.py) · [Provider routing](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/router.py) · [Paper-card writer](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/paper_card.py) · [Desktop-triggered trace](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/run-20261130T141507Z.jsonl)
+Defaults: up to 40 summarized stories per run, batches of 10 (5 with article text), up to 20 new paper cards per day, and a local cap of 450 Gemini requests per model per Pacific day and 900 Groq requests per model per UTC day. Models receive text and a response schema only. They have no tools and no network access.
 
-## 7. Tools & Integrations
+## 10. Tools and integrations
 
-| System | Use |
+| System | Host | Use |
+|---|---|---|
+| arXiv | `export.arxiv.org` | Newest papers in cs.AI, cs.CL, cs.CV, and cs.LG by default. |
+| Hugging Face | `huggingface.co` | Daily Papers, trending models, and code, dataset, and model links for papers. |
+| Hacker News | `hn.algolia.com` | AI stories with their points. |
+| GitHub | `api.github.com` | Repository search and release feeds, star counts. |
+| Bluesky | `public.api.bsky.app` | Public author feeds. |
+| RSS and Atom | Per feed in `collectors/feeds.toml` | Lab blogs and AI newsletters, plus the reader's own feeds. |
+| Keenable and Trafilatura | `api.keenable.ai`, local | Article text. Keenable also works without a key at a lower limit. |
+| Semantic Scholar | `api.semanticscholar.org` | Title, abstract, TLDR, authors, citation counts, references, and citations. |
+| Gemini and Groq | `generativelanguage.googleapis.com`, `api.groq.com` | Structured text generation when a key exists. |
+| CCFDDL | `ccfddl.com` | Conference deadline calendar, parsed with `icalendar`. |
+| Windows | local | WebView2 for the reader, Credential Manager via `keyring`, Windows toasts, native file pickers. |
+
+The release has no MCP server or client and makes no OpenAlex requests, although both appear in early design notes.
+
+## 11. Permissions
+
+| Surface | Boundary |
 |---|---|
-| arXiv, GitHub, Hugging Face | Collect recent arXiv AI papers, GitHub repository search results and release feeds, and Hugging Face Daily Papers and trending models. |
-| Hacker News, Bluesky, and RSS/Atom | Read Algolia-backed Hacker News results, public Bluesky author feeds, bundled AI news feeds, and user-configured RSS feeds. |
-| Keenable and Trafilatura | Fetch article text where available. The article-text chain tries a fresh cache entry, Keenable, local extraction, and feed text in that order. |
-| Semantic Scholar plus Hugging Face | Batch paper metadata by arXiv ID. Read title, abstract, TLDR, citation counts, authors, and citation styles when returned. Fetch citation and reference edges for thread papers. Hugging Face supplies available code, dataset, and model links. |
-| Gemini and Groq | Receive bounded source text for structured text generation when a key is configured. Their SDK-independent clients use the shared HTTP gateway. |
-| CCFDDL and iCalendar | Refresh a cached public conference deadline feed when due. Users select events for local `.ics` export. |
-| SQLite, Markdown, and BibTeX | Store durable state locally. Produce digest and board Markdown, Obsidian-compatible idea files, and BibTeX from records with bibliographic metadata. |
-| Windows interfaces | Use WebView2 for the reader, Credential Manager through keyring for supported keys, Windows Toasts when installed, and native file pickers for user-directed exports. |
+| Network reads | GET to public `http`/`https` hosts. Every redirect hop is checked. Private, loopback, link-local, and reserved addresses are blocked unless `http.allow_private_hosts = true`. |
+| Network writes | POST only over HTTPS, default port, no credentials in the URL, and only to the four hosts fixed in `safety/egress.py`: Gemini, Groq, Keenable, and Semantic Scholar. Every other method is refused. |
+| Files | Automated writes go to the data and trace folders. BibTeX and board exports go to the app export folder. Idea and calendar exports go where the reader picks in the native dialog. Obsidian export refuses paths that resolve through links. |
+| Processes | The reader can start its own `serve`. Nothing runs a shell or a model-chosen command. |
+| User-facing effects | Local Windows toasts only, at most 3 per hour and 15 per day by default, deduplicated, with quiet hours 23:00–07:00. No email, chat, repository, or calendar-account writes. |
 
-MCP integration and OpenAlex fallback appear in the design material. The current release exposes the desktop bridge and CLI and has no MCP server or client and no OpenAlex requests. [Bundled sources](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/collectors/feeds.toml) · [Article enrichment](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/enrich/__init__.py) · [Scholarly service](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/scholar/service.py) · [Calendar integration](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/learn/deadlines.py) · [Reader exports](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/ui/reader_learn.py) · [Project plan](https://github.com/mnhat249/agentware/blob/e065e4e459e10f74122e0e50b76a01297e5d765d/docs/PLAN.md)
+Details and test evidence are in [SAFETY.md](SAFETY.md#guardrails).
 
-## 8. Permissions
+## 12. State management
 
-| Surface | Permission boundary |
-|---|---|
-| Network reads | The run gateway allows GET requests to public HTTP(S) hosts for sources and linked content. It checks the scheme and destination on HTTP redirects. Private, loopback, and link-local addresses are blocked by default. The operator can change the private-host setting locally. |
-| Network writes | POST requests must use HTTPS on the default port and match an exact host in the code allowlist. The hosts are `generativelanguage.googleapis.com`, `api.groq.com`, `api.keenable.ai`, and `api.semanticscholar.org`. POST redirects and other HTTP methods are refused. The models have no tool or network permissions. |
-| Local files and processes | Automated output uses the configured data and trace paths. User-invoked BibTeX and board exports go to the app's export folder. Idea and calendar exports use destinations chosen in the desktop picker. The app can start its own background runner. There is no model-controlled shell or general filesystem operation. |
-| User data and credentials | Preferences, feedback, review grades, and private notes stay local. Request payloads can include public story text, article URLs for extraction, or paper IDs, including explicitly added thread seeds that need metadata. Keys are read from the process environment, Credential Manager, or a private `.env` and used for their corresponding services. The local process runs with the user's OS permissions. |
-| User-facing effects | The permitted notification channel is a local Windows toast. Default caps are three notifications per hour and 15 per day, with deduplication and local quiet hours from 23:00 to 07:00. The agent has no email, chat posting, repository modification, or calendar-account write integration. |
+All state lives in one data folder: `%LOCALAPPDATA%\Agentware` by default, or the folder in `AGENTWARE_HOME`.
 
-The operator can stop runs from Activity or with `agentware stop`. The persisted `STOP` flag blocks scheduled runs and causes active runs to abort at their checks. The run watcher closes the shared HTTP client on a stop request. `agentware resume` clears the flag. JSONL traces log decisions, timings, counters, and provider outcomes with credential-pattern redaction. They support post-run inspection and can be modified by someone with write access to the trace directory. [Egress policy](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/safety/egress.py) · [HTTP gateway](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/tools/http.py) · [Kill switch](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/safety/killswitch.py) · [Trace writer](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/trace/writer.py) · [Environment template](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/.env.example)
+```text
+%LOCALAPPDATA%\Agentware\
+├── agentware.db           SQLite (WAL, foreign keys, busy timeout), schema version 8
+├── settings.toml          optional overrides of config.py defaults
+├── status.json            live status snapshot, replaced atomically
+├── STOP                   present only while the kill switch is on
+├── serve.lock, serve.pid  one serve per data folder
+├── digests\               digest-YYYYMMDD-HHMM.md and latest.md
+├── backups\               weekly SQLite backups, six kept
+└── traces\                JSONL traces (a source checkout writes to <repo>\traces instead)
+```
 
-## 9. State Management
+```mermaid
+erDiagram
+    sources ||--o{ raw_items : collects
+    stories ||--|{ story_items : clusters
+    raw_items ||--o| story_items : "assigned to"
+    stories ||--o{ story_sources : "linked sources"
+    stories ||--o| summaries : has
+    stories ||--o| user_state : "read and saved"
+    profiles ||--o{ feedback : scopes
+    stories ||--o{ feedback : receives
+    profiles ||--o{ profile_seeds : seeds
+    paper_meta ||--o{ paper_authors : has
+    paper_meta ||--o| paper_cards : has
+    paper_meta ||--o{ paper_links : "cites or cited by"
+    threads ||--o{ thread_papers : follows
+    board_claims ||--o{ board_claim_papers : "supported by"
+    ideas ||--o{ idea_links : "links stories"
+    glossary ||--o{ glossary_mentions : "appears in"
+```
 
-- **Primary store.** The database is `agentware.db` inside the data directory, which defaults to `%LOCALAPPDATA%\Agentware`. `AGENTWARE_HOME` overrides the directory. SQLite uses write-ahead logging, foreign keys, bounded waits on busy databases, and transactions for grouped writes. Schema changes are numbered and transactional. The release uses schema version 8.
-- **Operational state.** Time of next run, pause and run-now flags, source failure streaks, run records, notification history, and provider usage persist across restarts. Source validators such as ETag and Last-Modified, article text, scholarly metadata, and deadlines are cached. Paper citation counts are eligible for refresh after three days. A paper missing from Semantic Scholar is cached as a miss for 24 hours.
-- **Reader state.** Profiles, votes, rating session position, saved reasons, takeaways, review due dates, completed-week reflections, ideas, threads, followed authors, and related-work claims persist locally. Eligible `Someday` entries expire after 30 days with seven days for recovery. Daily reader event, briefing, and review history older than 90 days is trimmed.
-- **Retention and backups.** The default policy removes eligible unsaved stories after 30 days, with tombstones to prevent immediate re-ingestion. A later successful maintenance pass can retry failed cleanup or backup work. The weekly SQLite backup keeps six copies by default.
-- **Monitoring and audit.** `status.json` is an atomically updated status snapshot for Activity, `agentware status`, and `agentware watch`. Per-run JSONL records carry a shared run ID. Checkout runs normally write into `traces/`. Installed builds use the data directory unless `AGENTWARE_TRACES_DIR` is set. The writer tries a fallback folder and can keep bounded in-memory events if disk logging is unavailable.
+| Group | Tables | Notes |
+|---|---|---|
+| Collection | `sources`, `raw_items`, `http_cache`, `article_cache`, `star_snapshots`, `tombstones` | `(source_id, external_id)` is unique. ETag and Last-Modified are saved only after the items were stored. |
+| Stories | `stories`, `story_items`, `story_sources`, `summaries` | One story keeps every source mention. |
+| Research | `paper_meta`, `paper_authors`, `paper_cards`, `paper_links`, `paper_links_fetched`, `threads`, `thread_papers`, `followed_authors`, `board_claims`, `board_claim_papers` | Keyed by normalized arXiv ID. Metadata is refreshed after three days, and a Semantic Scholar miss is cached for 24 hours. |
+| Reader | `user_state`, `feedback`, `profiles`, `profile_seeds`, `rating_sessions`, `queue`, `takeaways`, `review_cards`, `reflections`, `ideas`, `idea_links`, `idea_exports`, `reader_events`, `briefing_daily`, `review_daily`, `deadlines`, `glossary`, `glossary_mentions` | Never sent anywhere. Daily history older than 90 days is trimmed. Someday items expire after 30 days with 7 days to restore. |
+| Operations | `runs`, `settings`, `llm_usage` | `settings` holds the control flags. `runs` links each run ID to its status, counters, and trace file. |
 
-[Data paths](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/paths.py) · [SQLite setup](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/store/db.py) · [Migrations](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/store/migrations.py) · [Retention](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/store/retention.py) · [Reader history](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/learn/state.py) · [Trace archive](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/README.md)
+Migrations are numbered SQL files, each applied in one transaction and tracked by `PRAGMA user_version` (`store/migrations.py`). Retention removes eligible unsaved stories after 30 days and leaves tombstones so they are not collected again.
 
-## 10. Error Handling
+## 13. Error handling
 
 | Failure | Behavior |
 |---|---|
-| Transient HTTP or source failure | The gateway applies a default 20-second timeout, a 5 MiB response limit, and up to three retries for eligible failures, with jitter and bounded `Retry-After` handling. Model requests have a separate timeout setting. A source circuit breaker begins on the third consecutive failure with a 30-minute pause and doubles up to 12 hours. Other sources continue. |
-| Missing keys, quota, or provider rejection | Keyless runs preserve local curation. Summary routing retries minute limits up to twice, skips a model exhausted for the day, and can disable a rejected provider for the remainder of a run. A safety-blocked summary batch can split to isolate the blocked story. |
-| Invalid model output | The summary router re-asks invalid items once and leaves unresolved items pending. The digest can show the original title and source links. Unsupported paper-card fields are omitted. Suspicious input can suppress a paper-card request. |
-| Scholarly metadata or calendar unavailable | Scholar service errors are recorded and eligible work can be retried in a future run. A metadata outage can leave Compare and BibTeX with fewer usable papers. A failed calendar refresh preserves the existing cache. |
-| Core failure, abort, or partial result | A fatal collection or curation error makes a run `failed`. A kill-switch interruption makes it `killed`. Later stages are isolated where possible. Check the `digest_written` counter and the digest event to confirm delivery because an `ok` run can still include individual stage errors. |
+| Source timeout or transient error | 20-second timeout, 5 MiB response limit, up to three retries with jitter and bounded `Retry-After`. From the third consecutive failure the source pauses 30 minutes, doubling up to 12 hours. Other sources continue. |
+| Missing key, quota, or rejected key | Keyless runs still collect, rank, and write the digest. Minute limits are retried up to twice, a model exhausted for the day is skipped, and a rejected provider is disabled for the run. |
+| Invalid model output | One re-ask. If it is still invalid, the story stays pending and the digest shows its original title and links. Unsupported paper-card fields are dropped. |
+| Scholar or calendar unavailable | The error is traced and retried in a later run. Cached data stays. |
+| Fatal collection or pipeline error | The run ends `failed`. |
+| Kill switch | The run ends `killed`, and `run --once` exits with code 3. |
+| Partial result | An `ok` run can still contain step errors. Confirm delivery with `counts.digest_written` and the `digest_written` trace event. |
 
-[HTTP gateway](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/tools/http.py) · [Source registry](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/collectors/registry.py) · [Summary routing](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/summarize/router.py) · [Runner error handling](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/src/agentware/agent/runner.py)
+## 14. Autonomy
 
-## 11. Autonomy
-
-| Unattended after a trigger | Requires the operator or reader |
+| Unattended after a trigger | Needs the operator or reader |
 |---|---|
-| Poll due sources, normalize and merge stories, filter and rank items, and write a briefing. | Install and launch the agent. Choose optional feeds, credentials, or local resource paths. |
-| Enrich eligible stories, validate model text, refresh available paper metadata and conference data, and write audit records. | Review source material, judge claims, select seed papers, provide feedback, and decide which stories to save. |
-| Maintain local state and backups, refresh due state, and send permitted local notifications. The scheduler checks every 30 seconds, uses a default 60-minute run interval, and coalesces missed checks after sleep. | Pause, stop, or resume background checks. Create notes and board claims, grade review cards, select what to export, and approve the destination when the desktop picker is used. |
+| Poll sources, normalize, merge, filter, rank, and write the briefing. | Install and open Agentware. Optionally add keys, feeds, or a profile. |
+| Fetch article text, summarize, validate, refresh paper metadata and deadlines, and write traces. | Read and judge claims, choose seed papers, vote, save, and write notes. |
+| Keep the schedule (30-second ticks, 60-minute interval, sleep coalescing), retention, backups, and capped toasts. | Pause, stop, or resume. Choose what to export and where. |
 
-**Observed verification.** Nine archived live traces cover CLI, scheduled, and desktop-triggered runs. The empty-sandbox trace verifies an unattended trigger-to-digest run with real sources. The Trap Pack exercises ten repository samples in two modes using a mock model that deliberately follows injected text. All 20 sample runs passed the reported checks. The official inputs were unavailable in the repository. The report records a remaining gap where binary garbage containing AI keywords can enter the feed. Paraphrased instructions can also evade text-pattern checks. The mock tests establish results for the listed fixtures and invariants. General prompt-injection resistance and comprehension gains were outside the evaluation. [Live traces](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/README.md) · [Trap Pack results](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/tests/trap_pack/RESULTS.md)
+Once the window has started the agent, a complete check from trigger to digest runs with no further input. The archive in [`traces/`](traces/README.md) holds nine real runs from the CLI, the schedule, and the desktop. It includes the empty-sandbox run, a desktop-triggered run with 40 accepted summaries, and a scheduled run with three notifications.
 
-The desktop run history and JSONL log let an operator verify a check without needing a live view of its terminal. In addition to the empty-sandbox trace, the archive includes a desktop-triggered run with 40 accepted summaries and a scheduled run with three recorded notifications. Each observation describes one run. The safety report explains how to verify delivery when a stage fails and what the validation tests cover. [Desktop-triggered run](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/run-20261130T141507Z.jsonl) · [Scheduled run](https://github.com/mnhat249/agentware/blob/f4c11ef61aa8add2c234dc919896edc14ad559f8/traces/run-20261130T141143Z-2.jsonl) · [Safety report](https://github.com/mnhat249/agentware/blob/main/SAFETY.md)
+## 15. Running it
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -e ".[ui,windows]"
+.venv\Scripts\python -m agentware.ui --large
+```
+
+The window starts the background agent by itself. Useful CLI commands:
+
+```powershell
+agentware run --once        # one check now, then exit
+agentware serve             # background schedule (one per data folder)
+agentware watch             # live status from status.json
+agentware status            # kill switch, schedule, sources, recent runs
+agentware stop              # kill switch on
+agentware resume            # kill switch off
+agentware keys set gemini   # store a key in Windows Credential Manager (hidden prompt)
+```
+
+Optional extras: `embed` (FastEmbed near-duplicate model), `windows` (toasts), `ui` (pywebview), `build` (PyInstaller), and `dev` (tests).
+
+## 16. Known limits
+
+- **Glossary underlines on a brand-new install.** The 106 curated terms are seeded the first time the glossary API is used (Review or the AI terms list). Until then, summaries show no term underlines.
+- **`agentware ui --large`.** The CLI's argument parser rejects options after `ui`. Use `agentware ui` or `python -m agentware.ui --large`.
+- **Text-pattern injection checks** can miss paraphrased instructions. See [SAFETY.md](SAFETY.md#prompt-injection-defense).
+- **DNS rebinding.** Destination checks and the connection resolve names separately.
+- **Popularity metrics** come from third parties and can be gamed.
 
 ## References
 
-- Design background. [English AI News Digest Research](https://github.com/mnhat249/agentware/blob/e065e4e459e10f74122e0e50b76a01297e5d765d/docs/reports/English%20AI%20news%20digest%20research.md) · [Deep Features for Paper Readers](https://github.com/mnhat249/agentware/blob/e065e4e459e10f74122e0e50b76a01297e5d765d/docs/reports/Deep%20features%20for%20paper%20readers.md)
-- Reporting method. Timothy Kassis, Vinayak Agarwal, Yuhuan He, Darshil Patel, and Aubrey M. Brueckner (2026). *Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents*. [arXiv:2609.00065](https://arxiv.org/abs/2609.00065)
+- [SAFETY.md](SAFETY.md) · [Trace archive](traces/README.md) · [Trap Pack results](tests/trap_pack/RESULTS.md)
+- Design background: [English AI News Digest Research](https://github.com/mnhat249/agentware/blob/e065e4e459e10f74122e0e50b76a01297e5d765d/docs/reports/English%20AI%20news%20digest%20research.md) · [Deep Features for Paper Readers](https://github.com/mnhat249/agentware/blob/e065e4e459e10f74122e0e50b76a01297e5d765d/docs/reports/Deep%20features%20for%20paper%20readers.md)
+- Reporting method: Kassis et al. (2026), *Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents*, [arXiv:2609.00065](https://arxiv.org/abs/2609.00065)
