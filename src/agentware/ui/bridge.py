@@ -1,0 +1,217 @@
+"""The JS bridge (S07 T00): what the web UI can call as ``window.pywebview.api.<method>``.
+
+Every public method returns JSON-safe data. The UI never sees SQL, keys or file paths, and
+it cannot open an arbitrary URL: :meth:`Bridge.open_link` opens only a link that belongs to
+the story (never one built from summary text). Errors the user can fix come back as
+``{"error": "..."}`` instead of exceptions so the window can show them.
+
+pywebview calls these methods from worker threads; each call opens its own SQLite
+connection through the app services, so no connection is shared between threads.
+"""
+
+from __future__ import annotations
+
+import threading
+import webbrowser
+from collections.abc import Callable
+from typing import Any
+
+from agentware.app import monitor, sources_api
+from agentware.app.glossary_api import GlossaryAPI, GlossaryError
+from agentware.app.monitor import RunProgress
+from agentware.app.serialize import jsonable
+from agentware.app.service import AppService, StoryFilter
+from agentware.app.sources_api import SourceError
+from agentware.models import Field
+
+JsonDict = dict[str, Any]
+
+
+def _field(value: Any) -> Field | None:
+    try:
+        return Field(value) if value else None
+    except ValueError:
+        return None
+
+
+def _filter(raw: Any) -> StoryFilter | None:
+    if not isinstance(raw, dict):
+        return None
+    read = raw.get("read", "all")
+    return StoryFilter(
+        read=read if read in ("all", "unread", "saved") else "all",
+        source=str(raw["source"]) if raw.get("source") else None,
+        topic=str(raw["topic"]) if raw.get("topic") else None,
+        field=_field(raw.get("field")),
+    )
+
+
+class Bridge:
+    def __init__(
+        self,
+        *,
+        service: AppService | None = None,
+        glossary: GlossaryAPI | None = None,
+        open_url: Callable[[str], Any] = webbrowser.open,
+        status: Callable[[], monitor.RunStatusView] = monitor.run_status,
+    ) -> None:
+        self._service = service or AppService()
+        self._glossary_api = glossary
+        self._open_url = open_url
+        self._status = status
+        self._progress: dict[str, RunProgress] = {}
+        self._lock = threading.Lock()
+
+    def _glossary(self) -> GlossaryAPI:
+        if self._glossary_api is None:
+            self._glossary_api = GlossaryAPI()  # seeds the glossary on first use
+        return self._glossary_api
+
+    # --- state ---------------------------------------------------------------------
+
+    def app_state(self) -> JsonDict:
+        out: JsonDict = jsonable(self._service.app_state())
+        status = self._status()
+        out["next_run_at"] = jsonable(status.next_run_at)
+        out["run_state"] = status.state
+        return out
+
+    def usage_today(self) -> list[JsonDict]:
+        return list(jsonable(self._service.usage_today()))
+
+    def key_status(self) -> dict[str, bool]:
+        return self._service.key_status()
+
+    # --- feed and story ------------------------------------------------------------
+
+    def filter_options(self) -> JsonDict:
+        sources = [
+            {"id": s.source_id, "name": s.name} for s in sources_api.source_statuses() if s.enabled
+        ]
+        return {
+            "sources": sorted(sources, key=lambda s: s["name"].lower()),
+            "fields": [f.value for f in Field],
+        }
+
+    def list_stories(self, filt: JsonDict | None = None, page: int = 1) -> JsonDict:
+        parsed = _filter(filt)
+        if parsed is not None:
+            self._service.save_filter(parsed)
+        return dict(jsonable(self._service.list_stories(parsed, page=int(page or 1))))
+
+    def open_story(self, story_id: int) -> JsonDict | None:
+        detail = self._service.open_story(int(story_id))
+        return None if detail is None else dict(jsonable(detail))
+
+    def mark_unread(self, story_id: int) -> None:
+        self._service.mark_unread(int(story_id))
+
+    def toggle_saved(self, story_id: int) -> bool:
+        return self._service.toggle_saved(int(story_id))
+
+    def open_link(self, story_id: int, url: str) -> JsonDict:
+        """Open ``url`` in the default browser only if it is one of the story's links."""
+        detail = self._service.get_story(int(story_id))
+        if detail is None or url not in {link.url for link in detail.links}:
+            return {"ok": False, "error": "That link does not belong to this story."}
+        self._open_url(url)
+        return {"ok": True}
+
+    # --- agent control and live monitoring -------------------------------------------
+
+    def run_now(self) -> str:
+        return self._service.run_now()
+
+    def stop(self) -> JsonDict:
+        monitor.stop()
+        return self.run_status()
+
+    def resume(self) -> JsonDict:
+        monitor.resume()
+        return self.run_status()
+
+    def pause_schedule(self) -> None:
+        self._service.pause()
+
+    def resume_schedule(self) -> None:
+        self._service.resume_schedule()
+
+    def run_status(self) -> JsonDict:
+        return dict(jsonable(self._status()))
+
+    def run_progress(self, run_id: str) -> JsonDict:
+        """Everything seen so far in ``run_id``'s trace. Only new trace lines are read on
+        each call (the bridge keeps the running totals), so polling every second is cheap."""
+        with self._lock:
+            previous = self._progress.get(run_id)
+            progress = monitor.run_progress(
+                run_id, after=previous.next_after if previous else 0, progress=previous
+            )
+            self._progress = {run_id: progress}  # one run at a time is enough
+            out: JsonDict = jsonable(progress)
+        names = {s.source_id: s.name for s in sources_api.source_statuses()}
+        out["sources"] = [
+            {**row, "name": names.get(row["source_id"], row["source_id"])}
+            for row in out["sources"].values()
+        ]
+        return out
+
+    def list_runs(self, limit: int = 20) -> list[JsonDict]:
+        return list(jsonable(monitor.list_runs(limit=int(limit))))
+
+    # --- sources -------------------------------------------------------------------
+
+    def sources(self) -> list[JsonDict]:
+        return list(jsonable(sources_api.source_statuses()))
+
+    def set_source_enabled(self, source_id: str, enabled: bool) -> JsonDict:
+        try:
+            sources_api.set_source_enabled(str(source_id), bool(enabled))
+        except SourceError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True}
+
+    def add_custom_feed(self, feed_id: str, name: str, url: str) -> JsonDict:
+        try:
+            source_id = sources_api.add_custom_feed(str(feed_id), str(name), str(url))
+        except SourceError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "source_id": source_id}
+
+    # --- glossary ------------------------------------------------------------------
+
+    def glossary_search(self, query: str, field: str | None = None) -> list[JsonDict]:
+        g = self._glossary()
+        found = (
+            g.search(query, field=_field(field))
+            if query.strip()
+            else g.list_terms(status=None, field=_field(field))
+        )
+        return list(jsonable(found))
+
+    def get_term(self, term_id: int) -> JsonDict | None:
+        term = self._glossary().get_term(int(term_id))
+        return None if term is None else dict(jsonable(term))
+
+    def review_queue(self) -> list[JsonDict]:
+        return list(jsonable(self._glossary().review_queue()))
+
+    def review_term(self, term_id: int, decision: str) -> JsonDict:
+        g = self._glossary()
+        try:
+            view = (
+                g.approve_term(int(term_id))
+                if decision == "approve"
+                else g.reject_term(int(term_id))
+            )
+        except GlossaryError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "term": jsonable(view)}
+
+    # --- settings ------------------------------------------------------------------
+
+    def get_settings(self) -> JsonDict:
+        return self._service.get_settings()
+
+    def update_settings(self, changes: JsonDict) -> JsonDict:
+        return dict(jsonable(self._service.update_settings(dict(changes or {}))))

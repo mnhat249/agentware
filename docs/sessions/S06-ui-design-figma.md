@@ -13,7 +13,7 @@
 - The service API keeps UI code thin, so the UI toolkit can change without touching the agent.
 
 ## Prerequisites
-S05 merged (stories, summaries, sources and settings exist in the store).
+S05 done on `s05-agent-loop` (`4088b5f`): runner, `serve` scheduler (settings keys `agent.run_now` / `agent.paused` / `agent.next_run_at`), `status.json` live status (`StatusSnapshot`), digest, toast policy, egress guardrail, Trap Pack harness. S06 works on branch `s06-ui` cut from it.
 
 ## Inputs to read
 - The feature list in `PLAN.md` §3 (reading UI, glossary, status, settings rows).
@@ -36,12 +36,18 @@ S05 merged (stories, summaries, sources and settings exist in the store).
 | Window sizes | the compact floating size and a larger resizable size |
 | Toast | the content and buttons of a notification (layout is the OS's) |
 
-### Steps
-1. **You** create or pick a Figma file and share its URL in the session.
-2. Claude reads the file through the Figma MCP (`get_design_context`, `get_screenshot`, `get_metadata`) and checks the design against the table above, listing anything missing as a checklist in `docs/ui/DESIGN_REVIEW.md`.
-3. Optional: Claude drafts frames in Figma (`use_figma`) only when you ask, and only in a page you name.
-4. When the design is complete, export the spec (`docs/ui/DESIGN.md`: screens, components, tokens, states) — via the DesignAgent plugin's DESIGN.md export if you use it, otherwise written by Claude from the Figma context.
-5. 🧑 **You sign off** the design.
+### Plan written before the design (2026-11-30)
+The end-to-end UX plan is in [`docs/ui/`](../ui/UX-FLOWS.md): [use cases](../ui/use-cases.md) (UC-001…UC-012, waiting for approval), [screen map](../ui/diagrams/screen-map.md), [flows, state and sequence diagrams](../ui/diagrams/flows.md), [Figma file plan](../ui/FIGMA_PLAN.md) and [v0 prototype prompts](../ui/V0_PROMPTS.md). Method: ux-flow-designer; rules: impeccable, ui-ux-pro-max, Vercel web-design-guidelines (used as references, not installed). Requires the **Figma** and **v0** connectors (not connected yet).
+
+### Steps (detail in FIGMA_PLAN.md)
+1. 🧑 **You** approve `use-cases.md` and answer the open questions in UX-FLOWS §6.
+2. **You** create the Figma file and share its URL.
+3. Claude draws the screen map and flows into FigJam with the Figma MCP `generate_diagram` (on your OK).
+4. Claude builds three throwaway v0 prototypes (Feed, Run monitor, Story detail) from `V0_PROMPTS.md` to compare directions (on your OK; only public sample data is sent).
+5. You build (or ask Claude to draft) Foundations → Components → Screens in Figma, light and dark, compact and large.
+6. Claude reads the file (`get_design_context`, `get_screenshot`, `get_metadata`, `get_variable_defs`) and checks it against the table above and UX-FLOWS §5, listing anything missing in `docs/ui/DESIGN_REVIEW.md` (impeccable's critique heuristics + Vercel's checklist).
+7. Export the spec `docs/ui/DESIGN.md` (screens, components, tokens, states).
+8. 🧑 **You sign off** the design.
 
 ### Toolkit decision (end of S06)
 Opus compares the signed-off design against the candidates, using the stack research (PySide6 6.12: one Qt loop for tray/window/theme, more custom widget code; pywebview 6.2.1: HTML/CSS UI, main-thread and `set_on_top` caveats). Output: `docs/ui/DECISION.md` with the choice and why. 🧑 You approve.
@@ -50,9 +56,10 @@ Opus compares the signed-off design against the candidates, using the stack rese
 
 | ID | Task | Model | Wave | Owns |
 |---|---|---|---|---|
-| T01 | App service API: `list_stories(filter, page, page_size=6)` where filter covers read state, source, topic and **field**, `get_story(id)`, `mark_read`, `mark_unread`, `toggle_saved`, `run_now`, `pause`, `resume`, `source_statuses`, `get_settings`/`update_settings` (validated), `usage_today`, `app_state` (first-run, offline, quota, running, killed) | sonnet | 1 | `app/**`, `tests/app/**` |
+| T01 | App service API: `list_stories(filter, page, page_size=6)` where filter covers read state, source, topic and **field**, `get_story(id)`, `mark_read`, `mark_unread`, `toggle_saved`, `run_now` (sets S05's `agent.run_now`; `already_running` when `status.json` says running), `pause` / `resume_schedule` (`agent.paused`), `source_statuses`, `get_settings`/`update_settings` (validated), `usage_today`, `app_state` (first_run, no_stories, running, paused, killed, stale, quota_used, no_ai_key) | sonnet | 1 | `app/__init__.py`, `app/service.py`, `tests/app/test_service.py` |
 | T02 | Curated glossary seed + review API: 100+ AI terms in plain English (`glossary/terms.toml`: term, optional expansion, one-to-three-sentence explanation, aliases, fields) loaded as `curated` through S04's `glossary.store`; API `list_terms(status, field)`, `approve_term`, `edit_term`, `reject_term` (rejected terms are remembered so they are not re-added) | sonnet | 1 | `glossary/terms.toml`, `glossary/seed.py`, `app/glossary_api.py`, `tests/test_glossary_seed.py`, `tests/app/test_glossary_api.py` |
 | T03 | Custom topics: user-defined topics as keyword rules applied to stories, exposed through the API | sonnet | 1 | `topics/**`, `tests/test_topics.py` |
+| T04 | Live monitoring + audit API for the Run monitor and Runs screens, on top of S05: `run_status()` (S05 `read_status` + `is_stale`), `run_progress(run_id, after)` (tails the run's trace JSONL → per-source rows, drops by reason, merges, summaries, and plain-language log lines; never secrets), `list_runs()`, `stop()` / `resume()` (kill switch), `key_status()` (set / missing, never values), `add_custom_feed()` (writes `[[custom_rss]]` to the user feeds file), `set_source_enabled()` | sonnet | 1 | `app/monitor.py`, `app/sources_api.py`, `tests/app/test_monitor.py`, `tests/app/test_sources_api.py` |
 
 ### Edge cases
 - **T01:** page beyond the end returns the last page; filters combined (Unread + source + topic); settings update with an invalid interval is rejected with a message; `run_now` while running returns `already_running`.

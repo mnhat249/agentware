@@ -137,6 +137,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="download the embedding model (~67 MB) once; runs never download it",
     )
+    ui = sub.add_parser("ui", help="open the reading window (needs the [ui] extra)")
+    ui.add_argument("ui_args", nargs=argparse.REMAINDER, help="--large, --pin, --debug")
     return parser
 
 
@@ -181,6 +183,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return resume()
     if command == "embed":
         return embed_command(download=args.download)
+    if command == "ui":
+        from agentware.ui.shell import main as ui_main  # pywebview loads only for the window
+
+        return ui_main(args.ui_args)
     return EXIT_USAGE  # pragma: no cover - argparse rejects unknown commands
 
 

@@ -12,11 +12,12 @@
 | Dedupe + junk filter + fields + ranking + retention — S03 | ✅ committed | `9b51a1a` on `s03-pipeline` |
 | Article text (Keenable) + English summaries + glossary — S04 | 🟡 done, live Gemini not verified | branch `s04-summaries`; 306 tests pass; keyless Keenable live OK; no `.env` yet |
 | Build plan (master + 15 session files) | 🟡 draft, waiting for approval | `docs/PLAN.md`, `docs/sessions/` |
-| UI design in Figma | ⏳ not started | S06 — toolkit decided after design |
+| S06 UX plan + v0 prototypes + app API | 🟡 Part B done, Part A in progress | branch `s06-ui`; 738 tests pass (incl. 39 new); toolkit approved (SDS + pywebview); Feed screen in Figma, Run monitor blocked by the Figma Starter MCP limit; sign-off open |
 | S05 Agent loop: runner, scheduler, `serve`/`watch`/`stories`, digest, notify | ✅ code done | branch `claude/s05-completion-3c4a3e` (on top of `dev` 741a754); 2 scheduled `serve` runs + real trace still to record (🧑); tray = S08 |
 | Trace + audit + kill switch + monitoring + egress guardrail | ✅ code done | JSONL traces, `agentware stop` (killed < 2 s, tested), `watch` live status, `safety/egress.py` allowlist |
 | Trap Pack results in `tests/` | 🟡 harness + samples done | `tests/trap_pack/RESULTS.md` (samples 20/20 after the injection-obedience fix); **official inputs not supplied yet** |
 | README / AGENT.md / SAFETY.md | 🟡 README draft | |
+| S07 UI build (pywebview + SDS React) | 🟡 Feed, Story detail, Run monitor + kill switch built | `agentware ui`; T05 screens, Code Connect, screenshot tests open; not committed |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
 
@@ -31,6 +32,47 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 10:30 UTC — S07 started: window shell + SDS web app (Feed, Story detail, Run monitor)
+- **Models/agents:** Opus 5.5 (main session)
+- **Asked:** can the Run monitor use existing components (looked up on GitHub), then go to S07.
+- **Done:** checked `github.com/figma/sds` (MIT; React + react-aria-components; dark mode by `prefers-color-scheme`; no progress component) and mapped the Run monitor to SDS Table / ButtonDanger / Tag / Notification / Text + react-aria `ProgressBar` (`docs/ui/DECISION.md`). Built T00 (pywebview shell + JS bridge, `agentware ui`), T01 (Vite/React app with SDS vendored unmodified, Inter bundled, CSP, build into `src/agentware/ui/static/`), Feed, Story detail and Run monitor screens; `app/serialize.py` shared by the demo CLI and the bridge. Status table in `docs/sessions/S07-ui-build.md`.
+- **Files changed:** `src/agentware/ui/**` (new), `src/agentware/app/serialize.py` (new), `src/agentware/app/__main__.py`, `src/agentware/cli.py` (`ui` command), `pyproject.toml` (`[ui]` extra, package data), `tests/ui/**` (new), `ui/web/**` (new), `docs/ui/DECISION.md`, `docs/sessions/S07-ui-build.md`.
+- **Tests run:** `ruff check src tests` → All checks passed · `mypy src` → no issues in 79 files · `pytest -q` → 746 passed, 2 skipped (before the last mypy fix; `tests/ui tests/app` re-run after it → 43 passed) · `npm run typecheck` → OK (6 known upstream SDS type errors ignored) · `npm run build` → OK. Browser check with the fake bridge (`?fake`, 400×680): Feed, Run monitor, Stop → "Stopped" + Resume, dark mode. Real window: `python -m agentware ui` started and stayed up with no error output (content not inspected).
+- **Open:** Code Connect mappings; topic filter; glossary popover; T05 screens; screenshot tests (T06); Figma Feed copy fixes + Run monitor frame (Figma Starter MCP limit). Nothing committed.
+- **Next:** you look at the open window; then commit S06 + S07 work (your go-ahead) and continue T05/T06.
+
+### 2026-11-30 09:10 UTC — S06 A5: Feed screen assembled from SDS in Figma (stopped by the Figma rate limit)
+- **Models/agents:** Opus 5.5 (main session) via the Figma MCP (`use_figma`, figma-use + figma-generate-design)
+- **Done:** in https://www.figma.com/design/QDQpBLqd4qxQ16WIK8A68z, page "Screens": frame `Screen/Feed/compact/light` (node 2:690, 400×680) built only from SDS instances — Button (Run now), Icon Button + SDS "Menu" icon, Notification (no-AI-key banner), Tag Toggle (All / Unread / Saved), 3 × Select Field, Pagination Previous / Next — and SDS variables (backgrounds, border, text, Space/100–400, Radius/200) and text styles (Body Strong / Body Small). One app-level composition: component `Story Card` (node 2:668) = SDS Tags (label, field) + SDS Icon Button (Bookmark) + SDS tokens, with Title / Summary / Meta / Has Label / Has Field properties; 6 cards with the real sample stories. Screenshot checked; fixed a wrong icon swap (the SDS "Menu" dropdown instead of the hamburger icon) and the card height.
+- **Stopped:** the last polish call (shorter run-state line so the header does not wrap; select placeholders "Source / Topic / Field" so they do not wrap; shorter banner copy) was refused: **Figma MCP tool-call limit of the Starter plan reached**. Run monitor screen not started.
+- **Tests run:** none (design only; no code changed).
+- **Next:** when the Figma limit resets (or with a higher plan): apply the 3 polish fixes, build `Screen/Run monitor/large` (Button Danger "Stop run", source rows, live log, 4 px progress bar from SDS variables). Nothing committed.
+
+### 2026-11-30 08:35 UTC — Toolkit proposal: existing components + Figma-driven dev
+- **Models/agents:** Opus 5.5 (main session) via the Figma MCP
+- **Answer to "is there a UI yet, or go to S07?":** no UI yet — S07 needs the Figma screens and the toolkit decision first.
+- **Done:** created design file https://www.figma.com/design/QDQpBLqd4qxQ16WIK8A68z ("Agentware — Desktop reader (S06)", your drafts); checked its libraries: Simple Design System (SDS) and Material 3 are available (+ Apple kits behind a EULA); searched both for the components the screens need. Proposed `docs/ui/DECISION.md`: **SDS** in Figma and in code (React components + Code Connect) + **pywebview**; PySide6 / Material 3 / shadcn rejected. `FIGMA_PLAN.md` A5/A9 and `S07-ui-build.md` rewritten for Figma-driven development with no redrawn components (draft task list T00–T06).
+- **Open:** your approval of DECISION.md; SDS repo license to verify before vendoring; SDS has no progress component (4 px bar from SDS variables instead); no screens in Figma yet; nothing committed.
+- **Next:** on approval, Claude assembles Feed and Run monitor in the design file from SDS instances.
+
+### 2026-11-30 08:20 UTC — S06 A3: flows drawn in FigJam
+- **Models/agents:** Opus 5.5 (main session) via the Figma MCP (`generate_diagram`)
+- **Done:** Figma connected (plan "Anh Kiệt's team", Starter, seat View). One FigJam board with 7 diagrams from `docs/ui/diagrams/`: screen map, UC-005/006 run monitor + kill switch, run lifecycle states, Run now/Stop sequence, UC-001 first run, UC-002/003 read, UC-007 toast + UC-009 glossary review — https://www.figma.com/board/UXO2NexJSuI2F6tdIic3Lf. `FIGMA_PLAN.md` steps A3/A4 marked done.
+- **Not done:** the design file (pages 01–07: foundations, components, screens) — the plan says you lead it and Claude drafts frames only on request; a View seat may not allow editing a team design file (drafts should work).
+- **Next:** you open the board (it may need to be claimed into your drafts) → decide whether Claude drafts the design file.
+
+### 2026-11-30 08:25 UTC — S06: plan fixed to S05, v0 prototypes, app API (Part B)
+- **Models/agents:** Opus 5.5 (main session) + v0 (3 private chats via the v0 MCP)
+- **Done:**
+  - Branch `s06-ui` cut from `s05-agent-loop` (`4088b5f`); the uncommitted S06 plan docs were carried over (progress.md conflict resolved keeping S05's entries).
+  - Plan fixed to S05: `docs/ui/UX-FLOWS.md` §1 (kill switch tested, live status `status.json`/`StatusSnapshot` + `watch`, `serve` steered by `agent.run_now` / `agent.paused`, digest, toasts, egress), `use-cases.md` markers now `[built]`, Run-now/Stop sequence diagram matches the scheduler (tick ≤ 30 s), S06 session file (prerequisites, T01/T04 API names).
+  - **Part A:** three v0 prototypes (Feed, Run monitor, Story detail) from `V0_PROMPTS.md`; review in `docs/ui/v0/REVIEW.md` (Run monitor too cramped in the compact window → its own screen; v0 could not render them, so accessibility is unverified).
+  - **Part B:** `app/service.py` (T01: `list_stories` 6/page with read/source/topic/field filters + saved beyond 7 days, filter persisted, `get_story`/`open_story` with every source link and glossary spans, read/save, `run_now` → `agent.run_now` with `already_running`/`killed`, pause/resume schedule, validated partial `update_settings`, `usage_today`, `app_state` with priorities and the UX-FLOWS §4 messages); `app/monitor.py` (T04: `run_status` incl. stale/not_running, `run_progress` tails the trace into source rows, drops, merges, LLM calls and plain-language log lines, `list_runs`, `stop`/`resume`); `app/sources_api.py` (on/off as a user override the registry now honours — `sources.disabled`; add/remove `[[custom_rss]]`); `glossary/terms.toml` (106 curated terms) + `glossary/seed.py` (idempotent, auto→curated keeps mentions, approved/rejected kept) + `python -m agentware.glossary seed`; `app/glossary_api.py` (search, detail with stories, review queue, approve/edit/reject, new-this-week badge); `topics/` (T03 custom topics, applied at list time); `python -m agentware.app demo` (S06 demo checkpoint).
+- **Files changed:** `src/agentware/app/**`, `src/agentware/topics/__init__.py`, `src/agentware/glossary/{terms.toml,seed.py,__main__.py}`, `src/agentware/collectors/registry.py` (user on/off override), `tests/app/**`, `tests/test_topics.py`, `docs/ui/**`, `docs/sessions/{S06-ui-design-figma.md,README.md}`, `progress.md`
+- **Tests run:** `ruff format --check` → 135 files formatted · `ruff check src tests` → All checks passed · `mypy src` → no issues in 74 files · `pytest -q` → 738 passed, 2 skipped (full suite, including the 39 new S06 tests) · `python -m agentware.app demo --term lora` on the real data dir → exit 0, 122 stories / 21 pages, state `no_ai_key`, glossary LoRA + QLoRA (auto-seeded).
+- **Open issues / for you:** v0 cost ≈ $0.94 so far on your v0 account (Feed still generating) — no more generations without your OK; previews need your v0 sign-in; Figma connector not connected and no Figma file yet; use cases + UX-FLOWS §6 questions still need your answers; key status reports set/missing only (not "rejected"); `.env.example` still holds your Gemini key in the working copy (not staged).
+- **Next:** you review the v0 chats → Figma file (connect Figma) → DESIGN_REVIEW → sign-off → toolkit decision → S07.
 
 ### 2026-11-30 08:10 UTC — Fix: summaries that obey an injection (user approved editing `summarize/`), push
 - **Models/agents:** Opus 5.5 (main session)

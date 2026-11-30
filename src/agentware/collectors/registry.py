@@ -8,6 +8,7 @@ stops the others.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 import tomllib
@@ -226,6 +227,21 @@ def describe_error(exc: BaseException) -> str:
     return f"Unexpected error: {type(exc).__name__}: {exc}"
 
 
+KEY_DISABLED_SOURCES = "sources.disabled"
+
+
+def user_disabled_sources(conn: sqlite3.Connection) -> set[str]:
+    """Source ids the user turned off in the app (settings key ``sources.disabled``)."""
+    raw = repo.get_setting(conn, KEY_DISABLED_SOURCES)
+    if not raw:
+        return set()
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return set()
+    return {str(v) for v in value} if isinstance(value, list) else set()
+
+
 def breaker_pause(fail_count: int) -> timedelta | None:
     """How long to pause after ``fail_count`` consecutive failures (None = no pause)."""
     if fail_count < BREAKER_THRESHOLD:
@@ -258,14 +274,19 @@ class Registry:
         return list(self._sources)
 
     def sync(self) -> None:
-        """Register every configured source in the store (health fields are kept)."""
+        """Register every configured source in the store (health fields are kept).
+
+        A source is enabled when ``feeds.toml`` enables it AND the user has not turned it
+        off in the app (settings key ``sources.disabled``, a JSON list of source ids).
+        """
+        disabled = user_disabled_sources(self._conn)
         for cfg in self._sources:
             repo.upsert_source(
                 self._conn,
                 source_id=cfg.id,
                 kind=cfg.kind,
                 name=cfg.name,
-                enabled=cfg.enabled,
+                enabled=cfg.enabled and cfg.id not in disabled,
                 interval_min=cfg.interval_min,
             )
 
@@ -309,7 +330,7 @@ class Registry:
     def _skip_reason(
         cfg: SourceConfig, status: SourceStatus, now: datetime, force: bool
     ) -> str | None:
-        if not cfg.enabled:
+        if not cfg.enabled or not status.enabled:
             return "disabled"
         paused_until = status.paused_until
         if status.state is SourceState.PAUSED and paused_until is not None and paused_until > now:
