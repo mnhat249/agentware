@@ -7,6 +7,7 @@ The single-run cycle lives here until S05 moves it to ``agent/runner.py`` and ad
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import secrets
 import sqlite3
@@ -14,6 +15,7 @@ import sys
 from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime
+from typing import Any
 
 from agentware import __version__, paths, pipeline
 from agentware.collectors.registry import (
@@ -24,7 +26,7 @@ from agentware.collectors.registry import (
 )
 from agentware.config import Settings, load_settings
 from agentware.models import RunStatus
-from agentware.pipeline import PipelineResult
+from agentware.pipeline import PipelineResult, embed
 from agentware.pipeline.embed import load_embedder
 from agentware.safety.killswitch import KillSwitch, KillSwitchTriggered
 from agentware.store import SchemaTooNewError, StoreLockedError, connect, repo
@@ -76,10 +78,28 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="show the kill switch, sources and recent runs")
     sub.add_parser("stop", help="activate the kill switch (stops the current and next runs)")
     sub.add_parser("resume", help="clear the kill switch so runs can start again")
+    emb = sub.add_parser("embed", help="manage the optional local embedding model (dedup)")
+    emb.add_argument(
+        "--download",
+        action="store_true",
+        help="download the embedding model (~67 MB) once; runs never download it",
+    )
     return parser
 
 
+def _safe_console() -> None:
+    """Never crash on a character the console cannot show (cp1252 consoles, pipes):
+    keep each stream's encoding, replace what it cannot encode."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            # A detached or closed stream is left as it is.
+            with contextlib.suppress(ValueError, OSError):
+                reconfigure(errors="replace")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    _safe_console()
     args = build_parser().parse_args(argv)
     command: str = args.command
     if command == "run":
@@ -100,6 +120,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return stop()
     if command == "resume":
         return resume()
+    if command == "embed":
+        return embed_command(download=args.download)
     return EXIT_USAGE  # pragma: no cover - argparse rejects unknown commands
 
 
@@ -122,7 +144,13 @@ def _collect(
         if unknown:
             raise ValueError(f"unknown source id(s): {', '.join(sorted(unknown))}")
     http = settings.http
+    # F01 adds HttpSettings.allow_private_hosts; pass it only when this build has it.
+    # TODO(after F01 merge): replace with allow_private_hosts=http.allow_private_hosts.
+    extra: dict[str, Any] = {}
+    if hasattr(http, "allow_private_hosts"):
+        extra["allow_private_hosts"] = http.allow_private_hosts
     with HttpGateway(
+        **extra,
         killswitch=killswitch,
         trace=trace,
         cache=HttpCache(conn),
@@ -160,9 +188,9 @@ def _print_pipeline(conn: sqlite3.Connection, result: PipelineResult, *, top: in
     drops = ", ".join(f"{k} {v}" for k, v in result.drops.most_common()) or "none"
     merges = ", ".join(f"{k} {v}" for k, v in result.merges.most_common()) or "none"
     print(
-        f"\nprocessed {result.processed} → dropped {result.dropped} ({drops}) · "
-        f"probation {result.probation} · promoted {result.promoted} → "
-        f"merged {result.merged} ({merges}) → stories: {len(result.created)} new, "
+        f"\nprocessed {result.processed} -> dropped {result.dropped} ({drops}) | "
+        f"probation {result.probation} | promoted {result.promoted} -> "
+        f"merged {result.merged} ({merges}) -> stories: {len(result.created)} new, "
         f"{len(result.updated)} updated"
     )
     names = {s.source_id: s.name for s in repo.list_source_statuses(conn)}
@@ -178,9 +206,9 @@ def _print_pipeline(conn: sqlite3.Connection, result: PipelineResult, *, top: in
             }
         )
         label = "" if story.label.value == "none" else f"[{story.label.value.upper()}] "
-        fields = f" ({' · '.join(f.value for f in story.fields)})" if story.fields else ""
+        fields = f" ({' | '.join(f.value for f in story.fields)})" if story.fields else ""
         print(f"{position:>2}. {label}{story.title[:90]}{fields}")
-        print(f"    score {ranked.score:.4f} · seen in {len(sources)}: {', '.join(sources)[:100]}")
+        print(f"    score {ranked.score:.4f} | seen in {len(sources)}: {', '.join(sources)[:100]}")
 
 
 def run_once(
@@ -284,7 +312,8 @@ def run_once(
                         conn, run_id, status=status, finished_at=finished, counts=counts
                     )
                 except sqlite3.Error as exc:
-                    status = RunStatus.FAILED
+                    if status is RunStatus.OK:  # a killed run stays KILLED
+                        status = RunStatus.FAILED
                     trace.emit("run", "error", error=type(exc).__name__, message=str(exc))
             trace.emit(
                 "run",
@@ -362,6 +391,28 @@ def stop() -> int:
     killswitch = KillSwitch()
     killswitch.stop("agentware stop")
     print(f"Kill switch activated ({killswitch.stop_file}). Running and new runs will stop.")
+    return EXIT_OK
+
+
+def embed_command(*, download: bool) -> int:
+    if not download:
+        print(
+            f"Embedding model cache: {embed.model_cache_dir()}\n"
+            "Use `agentware embed --download` to fetch the model (needs `agentware[embed]`)."
+        )
+        return EXIT_OK
+    try:
+        target = embed.download_model()
+    except ImportError:
+        print(
+            'error: fastembed is not installed; run `pip install -e ".[embed]"` first',
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
+    except Exception as exc:  # network down, disk full, bad cache ...
+        print(f"error: model download failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Embedding model {embed.MODEL_NAME} saved in {target}")
     return EXIT_OK
 
 

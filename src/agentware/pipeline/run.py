@@ -125,6 +125,15 @@ def process(
             continue
 
         exact = deduper.find_exact(item)
+        if (
+            was_on_probation
+            and exact is None
+            and item.probation_until is not None
+            and item.probation_until <= now
+        ):
+            # Probation already ran out on an earlier fetch: stays dropped, not re-counted.
+            # Corroborating a kept story (exact is not None) can still promote it below.
+            continue
         verdict = junk.check(
             item, kind=kind, now=now, velocity=velocity, corroborates=exact is not None
         )

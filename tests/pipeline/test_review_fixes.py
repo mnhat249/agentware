@@ -86,19 +86,44 @@ def test_probation_is_not_extended_and_expires(
     assert stored is not None and stored.probation_until == until
     assert len(decisions(fake_trace, "probation")) == 1
 
-    # Still low after 72 h: dropped for good, deadline unchanged, no story.
-    after = NOW + timedelta(hours=73)
-    expired = run(hn, [collected(hn, "1", metric=15, at=after)], fake_trace, after)
-    assert expired.drops == Counter({"low_popularity": 1}) and expired.created == []
-    stored = repo.get_raw_item(hn, 1)
-    assert stored is not None
-    assert stored.drop_reason is DropReason.LOW_POPULARITY and stored.probation_until == until
+    # Still low after 72 h: stays dropped, deadline unchanged, no story, not re-counted.
+    drops_before = len(decisions(fake_trace, "drop"))
+    for hours, metric in ((73, 15), (90, 16)):
+        at = NOW + timedelta(hours=hours)
+        expired = run(hn, [collected(hn, "1", metric=metric, at=at)], fake_trace, at)
+        assert expired.drops == Counter() and expired.created == [] and expired.probation == 0
+        stored = repo.get_raw_item(hn, 1)
+        assert stored is not None
+        assert stored.drop_reason is DropReason.LOW_POPULARITY and stored.probation_until == until
+    assert len(decisions(fake_trace, "drop")) == drops_before
 
     # Popular after probation ended: still not let back in.
-    late = NOW + timedelta(hours=80)
+    late = NOW + timedelta(hours=100)
     final = run(hn, [collected(hn, "1", metric=500, at=late)], fake_trace, late)
     assert final.created == [] and final.promoted == 0
     assert repo.get_raw_item(hn, 1).probation_until == until  # type: ignore[union-attr]
+
+
+def test_expired_probation_can_still_corroborate(
+    hn: sqlite3.Connection, fake_trace: FakeTrace
+) -> None:
+    register(hn, {"rss:lab": "rss"})
+    url = "https://lab.example.ai/blog/agent-release"
+    gated = make_item("hn", "9", TITLE, url, metric_value=3)
+    gated.id = repo.upsert_raw_item(hn, gated)
+    run(hn, [gated], fake_trace, NOW)
+
+    later = NOW + timedelta(hours=100)  # long after the 72 h probation
+    hn_again = make_item("hn", "9", TITLE, url, metric_value=3, now=later)
+    hn_again.id = repo.upsert_raw_item(hn, hn_again)
+    blog = make_item("rss:lab", "post", TITLE, url, now=later)
+    blog.id = repo.upsert_raw_item(hn, blog)
+    result = run(hn, [hn_again, blog], fake_trace, later)
+
+    assert result.promoted == 1 and len(result.created) == 1
+    sid = result.created[0]
+    assert repo.story_id_for_item(hn, hn_again.id) == sid
+    assert repo.get_raw_item(hn, hn_again.id).drop_reason is None  # type: ignore[union-attr]
 
 
 # --- 4. final drops are not re-judged --------------------------------------------------
@@ -232,6 +257,7 @@ def test_fast_embedder_is_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "fastembed", module)
     assert embed.load_embedder() is not None
     assert seen["local_files_only"] is True
+    assert seen["cache_dir"] == str(embed.model_cache_dir())
 
 
 def test_missing_model_is_a_trace_warning(
@@ -247,6 +273,7 @@ def test_missing_model_is_a_trace_warning(
     assert embed.load_embedder(fake_trace) is None
     [warning] = [e for e in fake_trace.events if e["event"] == "warning"]
     assert "not found in local cache" in warning["message"] and warning["error"] == "ValueError"
+    assert "run `agentware embed --download`" in warning["message"]
 
 
 def test_fastembed_not_installed_is_silent(

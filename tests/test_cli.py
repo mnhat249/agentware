@@ -158,3 +158,90 @@ def test_backup_failure_keeps_the_run_ok(
     with closing(connect()) as db:
         assert repo.get_setting(db, "backup_last_run") is None
         assert repo.list_runs(db, limit=1)[0].status.value == "ok"
+
+
+def test_finish_run_failure_keeps_killed_status(
+    monkeypatch: pytest.MonkeyPatch, traces_path: Path
+) -> None:
+    import sqlite3
+
+    def locked(*_a: object, **_k: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    assert cli.main(["stop"]) == cli.EXIT_OK
+    monkeypatch.setattr(cli.repo, "finish_run", locked)
+    assert cli.main(["run", "--once", "--dry-run"]) == cli.EXIT_KILLED
+    events = _only_trace(traces_path)
+    assert events[-1]["event"] == "run_end" and events[-1]["status"] == "killed"
+    assert any(e.get("error") == "OperationalError" for e in events)
+
+
+def test_printing_never_crashes_on_a_cp1252_console(
+    monkeypatch: pytest.MonkeyPatch, traces_path: Path
+) -> None:
+    import io
+    import sys
+    from datetime import UTC, datetime
+
+    from agentware.models import Story, StoryLabel
+    from agentware.pipeline import PipelineResult
+    from agentware.pipeline.rank import Ranked
+
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stdout", console)
+    # The CLI entry point makes the stream safe; the dry run itself prints fine.
+    assert cli.main(["run", "--once", "--dry-run"]) == cli.EXIT_OK
+    assert console.encoding == "cp1252"
+
+    title = "New model → 中文 😀 release"
+    now = datetime(2026, 11, 30, 12, tzinfo=UTC)
+    with closing(connect()) as db:
+        sid = repo.create_story(
+            db, Story(title=title, first_seen_at=now, last_seen_at=now, label=StoryLabel.HOT)
+        )
+        result = PipelineResult(processed=1, created=[sid])
+        result.ranked = [Ranked(sid, 0.5, 0.5, 1.0, 1, 1.0, StoryLabel.HOT)]
+        cli._print_pipeline(db, result)  # must not raise UnicodeEncodeError
+    console.flush()
+    out = raw.getvalue().decode("cp1252")
+    assert "processed 1 -> dropped 0" in out
+    assert "[HOT] New model ? ?? ? release" in out
+
+
+def test_embed_download_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agentware.pipeline import embed
+
+    calls: list[bool] = []
+
+    def fake_download() -> Path:
+        calls.append(True)
+        return tmp_path / "models"
+
+    monkeypatch.setattr(embed, "download_model", fake_download)
+    assert cli.main(["embed", "--download"]) == cli.EXIT_OK
+    assert calls and f"saved in {tmp_path / 'models'}" in capsys.readouterr().out
+
+    assert cli.main(["embed"]) == cli.EXIT_OK  # no flag: only says where and how
+    assert "agentware embed --download" in capsys.readouterr().out
+
+
+def test_embed_download_errors_are_clear(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agentware.pipeline import embed
+
+    def not_installed() -> Path:
+        raise ImportError("No module named 'fastembed'")
+
+    def offline() -> Path:
+        raise ConnectionError("no network")
+
+    monkeypatch.setattr(embed, "download_model", not_installed)
+    assert cli.main(["embed", "--download"]) == cli.EXIT_ERROR
+    assert ".[embed]" in capsys.readouterr().err
+    monkeypatch.setattr(embed, "download_model", offline)
+    assert cli.main(["embed", "--download"]) == cli.EXIT_ERROR
+    assert "model download failed: ConnectionError: no network" in capsys.readouterr().err

@@ -14,7 +14,14 @@ from tests.pipeline.conftest import make_item
         ("https://m.example.com/x?fbclid=1&gclid=2&si=3", "https://example.com/x"),
         # Generic share params are kept off share hosts, stripped on them.
         ("https://github.com/o/r?ref=dev-branch", "https://github.com/o/r?ref=dev-branch"),
-        ("https://example.com/x?source=feed&s=2", "https://example.com/x?s=2&source=feed"),
+        ("https://example.com/x?source=sidebar&s=2", "https://example.com/x?s=2&source=sidebar"),
+        ("https://github.com/o/r?ref=main", "https://github.com/o/r?ref=main"),
+        # Feed/share token values are tracking on any host.
+        ("https://example.com/x?source=rss", "https://example.com/x"),
+        ("https://example.com/x?ref=hn&id=3", "https://example.com/x?id=3"),
+        ("https://example.com/x?source=RSS_feed", "https://example.com/x"),
+        ("https://example.com/x?ref=newsletter", "https://example.com/x"),
+        ("https://example.com/x?source=email", "https://example.com/x"),
         ("https://x.com/u/status/1?s=20&t=abc", "https://x.com/u/status/1?t=abc"),
         (
             "https://www.reddit.com/r/ml/comments/1?share=1&ref=share",
