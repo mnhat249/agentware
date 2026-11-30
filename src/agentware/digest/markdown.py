@@ -51,7 +51,7 @@ def _link(source: DigestSource) -> str:
     return f"[{name}]({encoded})"
 
 
-def _label_tag(label: object) -> str:
+def _label_tag(label: str) -> str:
     """``HOT`` / ``NOTABLE`` for the matching StoryLabel; no tag for NONE or unknown values."""
     try:
         value = StoryLabel(label)
