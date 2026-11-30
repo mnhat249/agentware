@@ -382,7 +382,11 @@ def test_status_write_retries_permission_error(
 
     monkeypatch.setattr(mod.os, "replace", flaky)
     target = tmp_path / "status.json"
-    write_status_atomic(StatusSnapshot(pid=1, state="idle", updated_at=T0), target)
+    waits: list[float] = []
+    write_status_atomic(
+        StatusSnapshot(pid=1, state="idle", updated_at=T0), target, sleep=waits.append
+    )
+    assert waits == [0.05, 0.1]  # backoff between the retries
     status = read_status(target)
     assert status is not None and status.state == "idle"
 
@@ -391,3 +395,79 @@ def test_read_status_corrupt_returns_none(tmp_path: Path) -> None:
     target = tmp_path / "status.json"
     target.write_text("{not json", encoding="utf-8")
     assert read_status(target) is None
+
+
+def test_resume_from_another_process_clears_in_process_event(h: Harness, tmp_path: Path) -> None:
+    h.ks.stop("test")  # sets this process's event and writes STOP
+    assert h.sched.tick() is TickResult.KILLED
+    other = KillSwitch(stop_file=tmp_path / "STOP")  # `agentware resume` elsewhere
+    assert other.resume() is True
+    assert h.ks.is_stopped()  # the event alone still says stopped
+    assert h.sched.tick() is TickResult.RAN
+    assert not h.ks.is_stopped()
+    assert any(e.get("decision") == "kill_switch_resumed" for e in h.trace.events)
+
+
+def test_failed_next_run_at_write_does_not_cause_repeat_runs(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import agentware.agent.scheduler as mod
+
+    real_set = mod.repo.set_setting
+
+    def locked(conn: sqlite3.Connection, key: str, value: str) -> None:
+        if key == KEY_NEXT_RUN_AT:
+            raise sqlite3.OperationalError("database is locked")
+        real_set(conn, key, value)
+
+    monkeypatch.setattr(mod.repo, "set_setting", locked)
+    assert h.sched.tick() is TickResult.RAN
+    assert h.get(KEY_NEXT_RUN_AT) is None
+    errors = [e for e in h.trace.events if e["event"] == TraceEventType.ERROR]
+    assert errors and errors[0]["where"] == "after_run"
+    status = read_status()
+    assert status is not None and status.next_run_at == T0 + timedelta(seconds=5, minutes=60)
+    for _ in range(3):
+        h.clock.advance(30)
+        assert h.sched.tick() is TickResult.NOT_DUE
+    assert len(h.runs) == 1
+
+
+def test_db_value_later_than_memory_wins(h: Harness) -> None:
+    h.sched.tick()
+    later = h.next_run_at() + timedelta(minutes=10)
+    h.set(KEY_NEXT_RUN_AT, to_iso(later))
+    h.clock.now = later - timedelta(minutes=5)
+    assert h.sched.tick() is TickResult.NOT_DUE
+
+
+def test_long_run_is_not_mistaken_for_wake(tmp_path: Path) -> None:
+    h = Harness(tmp_path, run_s=2 * 3600)
+    save_settings(Settings(interval_min=5))
+    assert h.sched.tick() is TickResult.RAN
+    # Regular 30 s ticks after a 2 h run: no gap is ever seen.
+    results = []
+    for _ in range(10):
+        h.clock.advance(30)
+        results.append(h.sched.tick())
+    assert results.count(TickResult.RAN) == 1
+    assert h.runs[-1][0] == "scheduled"
+    assert h.clock.sleeps == []  # no wake grace was applied
+    assert not any(e.get("decision") == "wake_detected" for e in h.trace.events)
+
+
+def test_next_run_at_clamped_after_backward_clock_jump(h: Harness) -> None:
+    h.set(KEY_NEXT_RUN_AT, to_iso(T0 + timedelta(days=10)))
+    assert h.sched.tick() is TickResult.NOT_DUE
+    status = read_status()
+    assert status is not None and status.next_run_at == T0 + timedelta(minutes=60)
+    h.clock.now = T0 + timedelta(minutes=60)
+    assert h.sched.tick() is TickResult.RAN
+
+
+def test_run_now_cleared_while_killed_is_traced(h: Harness) -> None:
+    h.ks.stop("test")
+    h.set(KEY_RUN_NOW, "1")
+    assert h.sched.tick() is TickResult.KILLED
+    assert h.get(KEY_RUN_NOW) == "0"
+    assert "run_now while killed" in [e["reason"] for e in h.skipped()]

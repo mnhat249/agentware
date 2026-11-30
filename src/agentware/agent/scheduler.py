@@ -13,6 +13,7 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -62,8 +63,13 @@ def _load_settings() -> Settings:
     return load_settings()[0]
 
 
-def write_status_atomic(snapshot: StatusSnapshot, target: Path | None = None) -> None:
-    """Write ``status.json`` via temp file + replace; retry a few times on PermissionError."""
+def write_status_atomic(
+    snapshot: StatusSnapshot,
+    target: Path | None = None,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Write ``status.json`` via temp file + replace; retry with backoff on PermissionError."""
     path = target or status_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".sched.tmp")
@@ -75,6 +81,7 @@ def write_status_atomic(snapshot: StatusSnapshot, target: Path | None = None) ->
         except PermissionError:
             if attempt == _REPLACE_ATTEMPTS - 1:
                 raise
+            sleep(0.05 * (attempt + 1))
 
 
 def read_status(target: Path | None = None) -> StatusSnapshot | None:
@@ -118,6 +125,8 @@ class Scheduler:
         self._status_reader = status_reader
         self._lock = threading.Lock()
         self._last_tick: datetime | None = None
+        # Last next_run_at this process decided; guards against a failed DB write.
+        self._next_run_at: datetime | None = None
         self._last_status: tuple[StatusState, datetime | None] | None = None
 
     # --- public API ---------------------------------------------------------------
@@ -154,10 +163,19 @@ class Scheduler:
         """One scheduling decision. Safe to call from tests or another thread."""
         if self._stop.is_set():
             return TickResult.STOPPED
+        try:
+            return self._tick()
+        finally:
+            # Measured at the end so a long run is not mistaken for a sleep.
+            self._last_tick = self._clock()
+
+    def _tick(self) -> TickResult:
         now = self._clock()
         woke = self._detect_wake(now)
-        paused, run_now, next_run_at = self._read_state()
+        paused, run_now, db_next = self._read_state()
+        next_run_at = self._effective_next(db_next, now)
 
+        self._sync_external_resume()
         if self._killswitch.is_stopped():
             return self._skip_killed(next_run_at, run_now)
         if paused:
@@ -181,7 +199,6 @@ class Scheduler:
 
     def _detect_wake(self, now: datetime) -> bool:
         last = self._last_tick
-        self._last_tick = now
         if last is None:
             return False
         gap = (now - last).total_seconds()
@@ -189,6 +206,49 @@ class Scheduler:
             self._decision("wake_detected", gap_s=round(gap, 1))
             return True
         return False
+
+    def _sync_external_resume(self) -> None:
+        """``agentware resume`` in another process deletes STOP but cannot clear our event."""
+        ks = self._killswitch
+        if ks.is_stopped() and not ks.stop_file.exists():
+            ks.resume()
+            self._decision("kill_switch_resumed", reason="STOP file removed")
+
+    def _effective_next(self, db_next: datetime | None, now: datetime) -> datetime | None:
+        """max(DB value, in-memory value), clamped to at most now + interval."""
+        candidates = [d for d in (db_next, self._next_run_at) if d is not None]
+        if not candidates:
+            return None
+        chosen = max(candidates)
+        limit = now + timedelta(minutes=self._interval_min())
+        if chosen > limit:
+            # Backward clock jump (or a bogus value): never wait longer than one interval.
+            self._trace.emit(
+                STEP,
+                TraceEventType.WARNING,
+                message="agent.next_run_at beyond one interval; clamped",
+            )
+            chosen = limit
+            self._next_run_at = limit
+            self._persist_next(limit)
+        return chosen
+
+    def _persist_next(self, value: datetime) -> None:
+        try:
+            conn = self._conn_factory()
+            try:
+                repo.set_setting(conn, KEY_NEXT_RUN_AT, to_iso(value))
+            finally:
+                conn.close()
+        except Exception as exc:
+            self._error("persist_next", exc)
+
+    def _interval_min(self) -> int:
+        try:
+            return self._settings_loader().interval_min
+        except Exception as exc:
+            self._error("settings", exc)
+            return Settings().interval_min
 
     def _read_state(self) -> tuple[bool, bool, datetime | None]:
         conn = self._conn_factory()
@@ -216,6 +276,7 @@ class Scheduler:
     def _skip_killed(self, next_run_at: datetime | None, run_now: bool) -> TickResult:
         if run_now:
             self._clear_run_now()
+            self._decision(SKIPPED, reason="run_now while killed")
         if self._last_status is None or self._last_status[0] != "killed":
             self._decision(SKIPPED, reason="killed")
             log.info("kill switch active: scheduled runs are skipped until resume")
@@ -266,17 +327,23 @@ class Scheduler:
                 self._error("run", exc)
         finally:
             self._lock.release()
-        self._after_run()
+        try:
+            self._after_run()
+        except Exception as exc:
+            self._error("after_run", exc)
         return TickResult.RAN
 
     def _after_run(self) -> None:
         finish = self._clock()
+        next_run_at = finish + timedelta(minutes=self._interval_min())
+        self._next_run_at = next_run_at  # kept even if the DB write below fails
+        self._last_status = None  # the runner rewrote status.json; always republish
         try:
-            interval = self._settings_loader().interval_min
-        except Exception as exc:
-            self._error("settings", exc)
-            interval = Settings().interval_min
-        next_run_at = finish + timedelta(minutes=interval)
+            self._persist_after_run(next_run_at)
+        finally:
+            self._publish_status("idle", next_run_at)
+
+    def _persist_after_run(self, next_run_at: datetime) -> None:
         conn = self._conn_factory()
         try:
             repo.set_setting(conn, KEY_NEXT_RUN_AT, to_iso(next_run_at))
@@ -286,8 +353,6 @@ class Scheduler:
                 self._decision(SKIPPED, reason="run in progress", run_now=True)
         finally:
             conn.close()
-        self._last_status = None  # the runner rewrote status.json; always republish
-        self._publish_status("idle", next_run_at)
 
     def _clear_run_now(self) -> None:
         conn = self._conn_factory()
