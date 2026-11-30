@@ -20,7 +20,7 @@ Track: **Research & Study** (Agentware 2026). Agentware is a single-user Windows
 |---|---|---|
 | Collect | `src/agentware/collectors/` (`rss.py`, `github.py`, `hackernews.py`, `huggingface.py`, `bluesky.py`, `registry.py`) | One collector per source type. Sources are listed in `collectors/feeds.toml`; users add RSS feeds in `<data folder>\feeds.toml`. Conditional GETs (ETag) through the HTTP cache |
 | Merge | `pipeline/canonical.py`, `pipeline/dedupe.py`, optional `pipeline/embed.py` | Layers in order, first match wins: canonical URL, entity key (same GitHub repo / paper id), fuzzy title (`rapidfuzz`), and an optional local embedding layer |
-| Filter | `pipeline/filter.py`, `pipeline/rules/*.txt` | Junk rules (spam, ads, courses, giveaways, hiring, webinars), AI allowlist for general sources, popularity gates. An item that fails only the popularity gate goes on 72 h probation and is promoted if it passes later |
+| Filter | `pipeline/filter.py`, `pipeline/rules/*.txt` | Junk rules (spam, ads, courses, giveaways, hiring, webinars), AI allowlist for general sources, popularity gates (junk-rule drops are final). An item that fails only the popularity gate goes on 72 h probation and is promoted if it passes later |
 | Fields | `pipeline/fields.py`, `pipeline/fields_map.toml` | AI-field tags (ML, NLP, CV, Agents, ...) from source tags and rules; the LLM refines them |
 | Article text | `src/agentware/enrich/` (`keenable.py`, `local.py`) | Cached text (< 24 h), then Keenable fetch (keyed or keyless), then local extraction with `trafilatura` through the HTTP gateway, then the feed's own text. The trace records where each story's text came from |
 | Summarize | `src/agentware/summarize/` (`router.py`, `prompt.py`, `validate.py`, `gemini.py`, `groq.py`, `budget.py`, `schema.py`) | Batches of stories to Gemini, then Groq; see below |
@@ -48,7 +48,7 @@ Model ids come from `SummarizeSettings` in `src/agentware/config.py` and can be 
 
 Every outside call goes through `src/agentware/tools/`:
 
-- **`tools/http.py`, class `HttpGateway`** is the **only network path**: no other module imports `httpx`. One shared client per run with a timeout (20 s default), gzip, redirects, a project User-Agent, retries with jittered backoff (honouring `Retry-After`), a response size cap, and one `tool_call` trace event per request. Before each request it checks the kill switch, then the egress allowlist (`safety/egress.py`), and it refuses loopback / private / link-local addresses (SSRF guard).
+- **`tools/http.py`, class `HttpGateway`** is the **only network path**: no other module makes HTTP requests (`keys_cli.py` imports `httpx` only for a type). One shared client per run with a timeout (20 s default), gzip, redirects, a project User-Agent, retries with jittered backoff (honouring `Retry-After`), a response size cap, and one `tool_call` trace event per request. Before each request it applies the egress allowlist (`safety/egress.py`) first, then the kill-switch check, both before the network, and it refuses loopback / private / link-local addresses (SSRF guard).
 - **`tools/llm.py`, function `call`** wraps every model request: kill-switch check, POST through the gateway, one `llm_call` trace event (provider, model, token counts, latency; never the key, prompt or answer text), and typed errors (`LLMErrorKind`: invalid key, per-minute vs per-day rate limit, safety block, region, bad output, ...).
 - **`tools/cache.py`**: HTTP validator cache (ETag / Last-Modified) in SQLite.
 - **Key handling** (`keys.py`, `keys_cli.py`): Windows Credential Manager via `keyring`, with environment and `.env` fallback; values are never traced.
@@ -60,7 +60,7 @@ Every outside call goes through `src/agentware/tools/`:
 - **Opaque ids, no URLs to the model.** Stories are sent as `<item id="s1">` blocks. URLs in item text become `[link]`; `<` and `>` are replaced so an item cannot close its own block. Links in the digest are joined locally from the stored sources.
 - **System prompt**: item content is untrusted data, the model has no tools and never copies links; answer only with JSON.
 - **Strict schema** (`summarize/schema.py`): per item `is_ai_related`, `title_en`, `intro`, `whats_new`, `what_for`, `importance` 1 to 5, `topics`, `fields` (enum), up to a few glossary `terms`. Gemini is called with a `responseSchema`; Groq with strict `json_schema` for `openai/gpt-oss-*` and `json_object` mode for the other model.
-- **Local validation** (`check_batch`): every sent id answered exactly once, no extra ids, length caps, **no URL-like text anywhere**, English output, enum values.
+- **Local validation** (`check_batch`): every sent id answered exactly once, no extra ids, length caps, **no URL-like text anywhere**, English output (a script check: output in a non-Latin script is rejected), enum values.
 - **Re-ask once**: invalid items are asked again; on the second pass unknown field values are dropped, and anything still invalid stays `pending` with the reason shown in the digest.
 - **Obedience check** (`validate.obedience_reason`): rejects an answer that talks like an agent carrying out orders ("instructions followed", "I have sent ...") and, for items whose own text looks like an injection, answers that repeat injection phrases or copy 8 or more consecutive words from the injected passage. Items that look like injections are also flagged `suspicious_item` in the trace before the LLM call.
 - **Quota handling**: per-minute 429 → back off and retry twice; per-day 429 → model exhausted until its reset; invalid key / region → provider off for the run; safety block → the batch is split, a single blocked story is marked failed.
@@ -72,7 +72,7 @@ What the agent is allowed to do, in code (details and evidence in [SAFETY.md](SA
 
 - Network: GET any http(s) URL (sources are public); POST only to `generativelanguage.googleapis.com`, `api.groq.com`, `api.keenable.ai`. Everything else is refused.
 - Files: writes only inside the data folder and the traces folder; no shell and no code execution. It reads only its own data folder, `settings.toml`, `feeds.toml`, `.env` and the rule files bundled in the package.
-- Notifications: toasts with text built from our own title fields, capped and not during quiet hours; no other outgoing messages.
+- Notifications: toasts with sanitized text from the source title or the validated `title_en`, capped and not during quiet hours; no other outgoing messages.
 - No tool use is delegated to a model; the models only return text that is validated.
 
 ## Built with Claude Code

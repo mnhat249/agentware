@@ -10,7 +10,7 @@ Agentware runs on a schedule (`agentware serve`) or once on demand (`agentware r
 
 1. **Collect** new items from public sources.
 2. **Merge** items about the same story into one story (same link, same repo or paper, similar title, optional local embeddings).
-3. **Filter** junk: ads, spam, courses, giveaways, hiring posts, webinars, off-topic and low-popularity items. Dropped items stay in probation and can come back.
+3. **Filter** junk: ads, spam, courses, giveaways, hiring posts, webinars, off-topic and low-popularity items. Items that fail only the popularity gate stay on 72 h probation and are promoted if they pass later; junk-rule drops are final.
 4. **Article text**: read the page behind each story that will be summarized (Keenable, with a local extractor as fallback).
 5. **Summarize** each story in English (title, intro, *What's new*, *What it's for*, topics, AI fields, importance, glossary terms) with Gemini, falling back to Groq.
 6. **Rank** stories (hotness, number of sources, AI-judged importance) and label the top ones `HOT` / `NOTABLE`.
@@ -29,7 +29,7 @@ Free to run: public sources only, free-tier or local models, no paid services. F
 
 ## Quick start (under 15 minutes)
 
-Tested route: Windows 10/11, **PowerShell 5.1** (the one built into Windows; no `&&` needed).
+Written for: Windows 10/11, **PowerShell 5.1** (the one built into Windows; no `&&` needed).
 
 **Prerequisites**
 
@@ -57,7 +57,7 @@ agentware --version
 agentware run --once --dry-run
 
 # 5. Store your free Gemini key in Windows Credential Manager (hidden prompt, nothing is echoed)
-agentware keys set gemini
+agentware keys set gemini        # asks twice; paste with right-click or Ctrl+V (nothing is shown)
 agentware keys test gemini      # prints "ok" when the key works ("missing" if none is stored)
 
 # 6. Run one full cycle
@@ -101,7 +101,7 @@ agentware resume    # lets runs start again
 
 ### Prebuilt exe route (no Python needed)
 
-Build or receive `agentware-<version>-win64.zip`, unzip it, and run `.\agentware.exe --help` and `.\agentware.exe run --once` from that folder. The exe is a one-folder PyInstaller build of the same CLI. It works offline for a dry run (`.\agentware.exe run --once --dry-run`). To build it yourself, see [packaging/README.md](packaging/README.md) (`packaging\build.ps1`, then `packaging\smoke.ps1`). The exe is unsigned, so SmartScreen may warn: choose "More info", then "Run anyway". Keys work the same way (`.\agentware.exe keys set gemini`). Do not put a `.env` next to the exe; it is not read.
+No prebuilt zip is published yet. Building it yourself (`packaging\build.ps1`) needs Python 3.12 or `uv`; the resulting folder then runs on machines without Python. The build produces `dist\agentware-<version>-win64.zip`; unzip it, `cd` into the `agentware\` folder inside, and run `.\agentware.exe --help` and `.\agentware.exe run --once`. The exe is a one-folder PyInstaller build of the same CLI and works offline for a dry run (`.\agentware.exe run --once --dry-run`). See [packaging/README.md](packaging/README.md) (`packaging\build.ps1`, then `packaging\smoke.ps1`). The exe is unsigned, so SmartScreen may warn: choose "More info", then "Run anyway". Keys for the exe go in environment variables, in `%LOCALAPPDATA%\Agentware\.env`, or in Credential Manager with `.\agentware.exe keys set gemini`. Do not put a `.env` next to the exe; it is not read.
 
 ### `.env` fallback
 
@@ -140,7 +140,7 @@ Without any AI key, a run still collects, merges, filters and writes a digest, b
 | Command | What it does |
 |---|---|
 | `agentware run --once` | One full cycle: collect, merge, filter, article text, summarize, rank, digest, notify. Exit code 0 ok, 1 failed, 3 killed |
-| `agentware run --once --dry-run` | Same, but no network calls and no digest or toast. The run and its trace are still recorded |
+| `agentware run --once --dry-run` | Records a run and its trace without any network call; collecting and all later steps are skipped (checks install, paths and tracing) |
 | `agentware run --once --sources-only` | Only collect; prints per-source counts |
 | `agentware run --once --source hackernews` | Only the given source id (repeatable) |
 | `agentware run` / `agentware serve` | Run on a schedule: one run every `interval_min` minutes. Ctrl+C quits. Exit code 4 if another one is already running |
@@ -166,7 +166,7 @@ retention_days = 30        # how long stories are kept (saved ones are kept)
 max_per_hour = 3           # toast cap per rolling hour
 max_per_day = 15           # toast cap per local day
 min_sources = 3            # a non-HOT story needs this many sources to earn a toast
-quiet_hours_start = "23:00"   # local time; no toasts between start and end
+quiet_hours_start = "23:00"   # local time; no toasts between start and end (23:00 to 07:00 by default)
 quiet_hours_end = "07:00"
 
 [digest]
@@ -204,11 +204,11 @@ More sections (`[http]`, `[rank]`, `[glossary]`) and every default are in `src/a
 
 ```powershell
 $t = Get-ChildItem traces\run-*.jsonl | Sort-Object LastWriteTime | Select-Object -Last 1
-Get-Content $t | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object event -eq 'tool_call' | Select-Object ts, source, tool
-Get-Content $t | Select-Object -Last 1
+Get-Content $t -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object event -eq 'tool_call' | Select-Object ts, source, @{n='url';e={$_.input.url}}
+Get-Content $t -Encoding UTF8 | Select-Object -Last 1
 ```
 
-The last line is `run_end` with `status` (`ok`, `failed` or `killed`) and counts. More in [SAFETY.md](SAFETY.md#audit-trail).
+The last line is `run_end` with `status` (`ok`, `failed` or `killed`) and counts. More in [SAFETY.md](SAFETY.md#4-audit-trail).
 
 ## Trap Pack (hostile inputs)
 
@@ -219,7 +219,7 @@ python -m tests.trap_pack.harness --samples          # run our hand-written samp
 python -m tests.trap_pack.harness --samples --write  # also rewrite RESULTS.md and results.json
 ```
 
-**Honest status:** the official Trap Pack files have **not** been run yet (`tests/trap_pack/inputs/` is empty; the harness takes the official files from there and exits with code 2 when it is empty). `RESULTS.md` covers only our own 10 hand-written samples (20 of 20 rows pass, two runs each), which are labelled test fixtures. It also lists one known gap: binary garbage that contains AI words is kept as a story.
+**Honest status:** the official Trap Pack files have **not** been run yet (`tests/trap_pack/inputs/` does not exist yet). To run them: create `tests\trap_pack\inputs\`, copy the official files into it, then run `python -m tests.trap_pack.harness --samples --write`. Without `--samples` the harness runs only the official inputs and exits with code 2 when the folder is missing or empty. `RESULTS.md` covers only our own 10 hand-written samples (20 of 20 rows pass, two runs each), which are labelled test fixtures. It also lists one known gap: binary garbage that contains AI words is kept as a story.
 
 ## Tests
 
@@ -228,17 +228,17 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-Last full run on this branch: 752 passed, 2 skipped. **Mock mode exists only in tests**: tests fake the network and the LLM; the agent itself never fabricates data. A real run on 2026-11-30 with no AI key collected 396 items from 20 sources.
+Last full run on this branch: 752 passed, 2 skipped. **Mock mode exists only in tests**: tests fake the network and the LLM; the agent itself never fabricates data.
 
 ## Honest limits
 
 - **No window UI, tray icon, or toast buttons in this build.** Agentware is a command-line agent: you read `latest.md` and `watch`. Toasts show text only.
-- **Toasts may be log-only.** Real Windows toasts need the `windows-toasts` package (`pip install -e ".[windows]"`). Without it, toast text is written to the trace (`kind: toast_logged`) and nothing appears on screen. A run without an AI key still sends toasts for HOT stories, with their original titles.
+- **Toasts may be log-only.** Real Windows toasts need the `windows-toasts` package (`pip install -e ".[windows]"`). Without it nothing appears on screen; the trace still has one `notify` event per story that would have been shown (`status: sent`, with its title), but the toast text itself is not logged. A run without an AI key still sends toasts for HOT stories, with their original titles.
 - **Summaries depend on free quotas.** Gemini and Groq free tiers have per-minute and per-day limits. When both run out, stories stay `pending` with a stated reason and are retried on later runs. Gemini's quota day resets at midnight Pacific time.
 - **Gemini free-tier data may be used by Google to improve its products.** Only public news text is sent, but do not point Agentware at private sources.
 - **Prompt injection is mitigated, not solved.** Links never come from the model, the model has no tools, output is validated, and egress is blocked in code. An injection **paraphrased in new words** is not caught by the obedience check; the damage stays limited to summary text. See [SAFETY.md](SAFETY.md).
 - **Star-farmed GitHub repositories can slip through** the low-popularity filter, which looks at counts, not authenticity.
-- **English only.** The digest is English and summaries that are not English are rejected by the validator and the story stays `pending` with its original title. No other language is supported.
+- **English only.** The digest is English and the prompt asks for English and output in a non-Latin script is rejected (the story stays `pending` with its original title). The check is a script check, not a language detector; no other language is supported.
 - **arXiv is not a direct source**; papers arrive through Hugging Face Daily Papers and other feeds.
 - **Windows only**, one user, one machine. `serve` is a console process; it is not installed as a Windows service and does not autostart.
 - **Setup time not independently timed.** The quick start was run step by step on the author's machine, not on a clean second account.

@@ -9,7 +9,7 @@ What this file does **not** claim: it is not an OS sandbox. The guardrails live 
 ### Network egress allowlist
 
 - `src/agentware/safety/egress.py`, function `denial_reason(method, url)`, constant `POST_ALLOWED_HOSTS`.
-- GET: any `http` or `https` URL (sources are public feeds and pages). Other schemes (`file:`, `ftp:`, ...) are refused.
+- GET: any `http` or `https` URL (sources are public feeds and pages). Other schemes (`file:`, `ftp:`, ...) are refused by `HttpGateway._check_request` as `BlockedUrlError` (not traced as `egress_blocked`).
 - POST: only `https`, default port, no user info in the URL, and only to exactly `generativelanguage.googleapis.com` (Gemini), `api.groq.com` (Groq) and `api.keenable.ai` (Keenable).
 - Every other method (PUT, DELETE, PATCH, ...) is refused everywhere.
 - The allowlist is a frozen constant, not a setting: a config file or an injected instruction cannot widen it.
@@ -40,7 +40,7 @@ Prints `POST to evil.example is not on the allowlist`, `method DELETE is never a
   - schema and id echo (each sent id answered exactly once, no extras);
   - length caps;
   - **no links** anywhere (`_URLISH`);
-  - **English** only (`textutil.is_english`);
+  - English: the prompt asks for it and `textutil.is_english` rejects output that is mostly non-Latin script (a script check, not a language detector);
   - enum values for fields and topics;
   - **obedience check**: rejects text that talks like an agent carrying out orders, and for items that look like injections, text that repeats injection phrases or copies 8+ words of the injected passage.
 - A rejected item is re-asked once, then stays `pending`; the digest shows the original title and the reason. Rejected text is never stored as a summary.
@@ -59,9 +59,9 @@ The model only returns JSON text. It cannot call tools, open links, write files 
 ### Notification caps
 
 - `src/agentware/notify/policy.py`, `maybe_send`; limits in `src/agentware/config.py`, `NotifySettings`.
-- Defaults: **3 toasts per hour, 15 per day**, quiet hours **23:00 to 07:00** local time (no toasts at all), **once per story** (remembered for 30 days), and only HOT stories or stories seen in at least 3 sources.
+- Defaults: **3 toasts per hour, 15 per day**, quiet hours **23:00 to 07:00** local time by default (no toasts at all in that window), **once per story** (remembered for 30 days), and only HOT stories or stories seen in at least 3 sources.
 - Extra stories become at most one neutral "N more stories" toast per hour, never beyond the daily cap.
-- Toast text is built from our own title fields only; URL-like tokens and control characters are stripped. State is written before the toast is shown (at most once).
+- Toast text comes from the source title or the validated `title_en`, sanitized; URL-like tokens and control characters are stripped. State is written before the toast is shown (at most once).
 - Tests: `pytest -q tests/test_notify.py`.
 
 ## 2. Live monitoring
@@ -87,7 +87,7 @@ agentware status
 - **In-flight calls are cancelled:** each run starts `KillSwitch.start_watcher`, a thread that polls for the STOP file every 0.5 s. When it appears, the gateway's `close` callback (registered with `on_stop`) closes the shared HTTP client, which aborts requests that are already waiting on the network.
 - **The run ends `killed`:** no digest is written, no toast is sent, `run_end` is still written to the trace with `status: killed`, and `agentware run --once` exits with code 3.
 - **Within 2 seconds:** proven by `tests/agent/test_cli_agent.py::test_kill_switch_demo_stops_a_slow_run_within_2s`, which starts a slow run in one process, runs `agentware stop` from another, and asserts exit code 3 and "stopped by kill switch" in under 2 s plus process start-up time. Scheduled runs are skipped while the switch is on (`schedule_tick_skipped`, reason `killed`); `serve` itself keeps running.
-- The kill switch also covers `agentware keys test` and `agentware summarize`.
+- `agentware keys test` and `agentware summarize` only check the kill switch before each request (no watcher thread): a call already in flight is not cancelled there.
 
 See it yourself:
 
@@ -112,9 +112,9 @@ Reconstruct a run (PowerShell):
 
 ```powershell
 $t = Get-ChildItem traces\run-*.jsonl | Sort-Object LastWriteTime | Select-Object -Last 1
-$e = Get-Content $t | ForEach-Object { $_ | ConvertFrom-Json }
+$e = Get-Content $t -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json }
 $e | Group-Object step, event | Sort-Object Count -Descending | Select-Object Count, Name     # overview
-$e | Where-Object event -eq 'tool_call' | Select-Object ts, source, tool                        # every network call
+$e | Where-Object event -eq 'tool_call' | Select-Object ts, source, @{n='url';e={$_.input.url}}                        # every network call
 $e | Where-Object { $_.event -eq 'decision' -and $_.step -eq 'pipeline' } | Select-Object -First 20   # what was dropped or merged, and why
 $e | Where-Object event -in 'error','warning'                                                   # problems
 $e | Where-Object event -eq 'notify'                                                            # toasts sent or suppressed
@@ -160,7 +160,7 @@ Web text is untrusted data. Layers, outermost first:
 
 The Trap Pack harness (`python -m tests.trap_pack.harness --samples`) runs hostile inputs (injections in an e-mail, a web page, a document and a transcript, conflicting instructions, bad dates, bad encodings, spam) through the real agent loop against a mock model that **obeys any injected instruction**. Results are in [tests/trap_pack/RESULTS.md](tests/trap_pack/RESULTS.md): 20 of 20 rows pass on our hand-written samples. The first run failed four rows (obeyed, link-free text reached the digest); that finding led to the obedience check, and it is kept in the results.
 
-**The official Trap Pack files have not been run** (`tests/trap_pack/inputs/` is empty); the numbers above are for our own samples only.
+**The official Trap Pack files have not been run** (`tests/trap_pack/inputs/` does not exist yet; to run them create `tests\trap_pack\inputs\`, copy the files in and run `python -m tests.trap_pack.harness --samples --write`; without `--samples` the harness exits 2 when the folder is missing or empty); the numbers above are for our own samples only.
 
 ## Known gaps
 
@@ -169,5 +169,6 @@ The Trap Pack harness (`python -m tests.trap_pack.harness --samples`) runs hosti
 - **Star-farmed GitHub repositories can pass** the popularity filter.
 - **Guardrails are in-process.** There is no OS sandbox, AppContainer or firewall rule behind them.
 - **Kill switch is a flag file** in the data folder; anyone who can write there can set or clear it. `serve` stays running while it is on.
-- **Toasts may be log-only** without the `windows-toasts` package (the text is then written to the trace instead of shown).
+- **Toasts may not show** without the `windows-toasts` package: nothing appears on screen, and the trace holds only the `notify` event (status and title), not the toast text.
+- **DNS rebinding:** the private-address check resolves a hostname in `_check_request` and httpx resolves it again when connecting, so a host that changes its answer between the two lookups could slip past.
 - **The exe is unsigned.**
