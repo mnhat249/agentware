@@ -7,6 +7,7 @@
 | Item | Status | Notes |
 |---|---|---|
 | Claude Code team setup (CLAUDE.md, agents, skills, hooks) | ✅ done | 2026-11-29, `.claude/` is local only |
+| S01 Foundations (package, contracts, store, HTTP gateway, trace, kill switch) | 🟡 done, not committed | 2026-11-30, 78 tests pass; waiting for review + commit |
 | Collect (RSS/arXiv/HN/GitHub) | ⏳ not started | |
 | Dedupe | ⏳ not started | |
 | Junk filter | ⏳ not started | |
@@ -31,6 +32,15 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 03:40 UTC — S01 Foundations implemented
+- **Models/agents:** Opus 5.5 (main session, implemented T01–T03 directly; no `/orchestrate` because `.claude/` is not in this checkout)
+- **Done:** `pyproject.toml` (all later-session deps declared, extras `embed`/`windows`/`dev`); package `src/agentware/` with `paths.py`, `config.py` (pydantic settings + `settings.toml`, invalid file → defaults + trace warning), `cli.py` (`run --once [--dry-run]`, `status`, `stop`, `resume`), `models.py` (all PLAN §8 contracts), `store/` (WAL, busy_timeout, FK, numbered migrations via `user_version`, typed `repo.py`, full schema incl. glossary FTS5), `tools/http.py` (shared httpx client, retries + jitter, Retry-After, 304/ETag cache, redirect + `moved_to` logging, 5 MB cap, kill-switch aware), `trace/writer.py` (JSONL, redaction by name and value shape, 300-char cut, fallback dir), `safety/killswitch.py` (STOP file + event, callbacks close the HTTP client, watcher thread). `.env.example` rewritten with the S01 variable list; CLAUDE.md §3 run command updated.
+- **Contract choices (deviations to review):** run-history model is `RunRecord` (PLAN said `RunTrace`, which clashes with the trace writer); `DropReason` also has `hiring` and `webinar` (S03 tests need them); `RawItem` has `discussion_url` (S02 HN second link) and `date_is_estimated` (S02 undated entries); `sources` has `last_item_count`; trace events also allow `warning`; `repo` also has `create_story`, `update_story`, `set_item_disposition`, `upsert_source`, settings and http-cache helpers.
+- **Files changed:** `pyproject.toml`, `src/agentware/**`, `tests/**`, `traces/.gitkeep`, `.env.example`, `.gitignore` (+ `.venv/`, build dirs), `CLAUDE.md` §3, `progress.md`, `docs/sessions/README.md`
+- **Tests run:** `ruff format --check src tests` → 26 files already formatted · `ruff check src tests` → All checks passed · `mypy src` (strict) → no issues in 18 files · `pytest -q --basetemp <scratch>` → 78 passed · `python -m agentware --help` → exit 0 · `run --once --dry-run` → exit 0, trace has `run_start` + `run_end` · `stop` then `run --once` → exit 3 "stopped by kill switch", trace `error` event, status `killed` · grep: no `httpx` import outside `tools/`, no SQL outside `store/`.
+- **Open issues:** `RC` (`.claude/scripts/run-checks.js`) is not in this checkout, so checks were run directly; pytest needs `--basetemp` here because the sandbox blocks `%TEMP%`; live in-flight cancellation (closing the client from another thread) is unit-tested with a mock, real demo is in S05; the two demo traces in `traces/` came from the S01 checks (the killed one predates removing the STOP path from the message); nothing committed or pushed.
+- **Next:** review → commit on a branch → S02, S03, S04 (can run in parallel).
 
 ### 2026-11-30 — Self-growing glossary and AI fields added to the plan
 - **Models/agents:** Opus (main session)

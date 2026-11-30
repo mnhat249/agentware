@@ -2,6 +2,10 @@
 __pycache__/
 *.pyc
 node_modules/
+.venv/
+*.egg-info/
+build/
+dist/
 
 # local only
 solution.txt

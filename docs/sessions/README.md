@@ -29,7 +29,7 @@ One file per Claude Code session. The master plan is [`../PLAN.md`](../PLAN.md).
 
 | # | Session | Status |
 |---|---|---|
-| S01 | [Foundations](S01-foundations.md) | not started |
+| S01 | [Foundations](S01-foundations.md) | done, not committed (2026-11-30) |
 | S02 | [Collectors](S02-collectors.md) | not started |
 | S03 | [Merge, filter, fields, rank, retention](S03-pipeline.md) | not started |
 | S04 | [Article text (Keenable) + English summaries + glossary growth](S04-summaries.md) | not started |
