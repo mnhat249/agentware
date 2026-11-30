@@ -33,6 +33,11 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 10:40 UTC — Commit S06 + S07
+- **Done:** commit `0efb1ab` on `s06-ui` (429 files: S06 app API, docs, tests; S07 shell, bridge, `ui/web`, packaged build). Staged diff scanned for key patterns (Gemini/Groq/OpenAI/GitHub/private keys): none.
+- **Left out on purpose:** `.env.example` (working copy holds a real key — move it to `.env` and rotate it) and 8 untracked `traces/run-*.jsonl` from local runs. Not pushed.
+- **Next:** T05 screens, Code Connect, screenshot tests; push / PR only on your OK.
+
 ### 2026-11-30 10:30 UTC — S07 started: window shell + SDS web app (Feed, Story detail, Run monitor)
 - **Models/agents:** Opus 5.5 (main session)
 - **Asked:** can the Run monitor use existing components (looked up on GitHub), then go to S07.
