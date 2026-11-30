@@ -16,6 +16,12 @@ def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "home"
     monkeypatch.setenv("AGENTWARE_HOME", str(home))
     monkeypatch.setenv("AGENTWARE_TRACES_DIR", str(tmp_path / "traces"))
+    # Never pick up real keys from the environment or a developer's .env file.
+    from agentware import keys
+
+    for name in keys.KEY_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(keys, "env_files", lambda: [])
     return home
 
 

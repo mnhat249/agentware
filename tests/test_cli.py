@@ -245,3 +245,28 @@ def test_embed_download_errors_are_clear(
     monkeypatch.setattr(embed, "download_model", offline)
     assert cli.main(["embed", "--download"]) == cli.EXIT_ERROR
     assert "model download failed: ConnectionError: no network" in capsys.readouterr().err
+
+
+def test_summary_printing_is_cp1252_safe(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import sys
+    from collections import Counter
+
+    from agentware.summarize import SummaryResult
+
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stdout", console)
+    cli._safe_console()
+    result = SummaryResult(
+        done=[1],
+        pending={2: "quota → tomorrow", 3: "quota → tomorrow"},
+        new_terms=["中文 term"],
+        text_sources=Counter({"keenable": 1}),
+        notes=["Gemini 😀 busy"],
+    )
+    cli._print_summary(result, "usage: gemini 1/250")  # must not raise UnicodeEncodeError
+    console.flush()
+    out = raw.getvalue().decode("cp1252")
+    assert "summaries: 1 done, 2 pending (2x quota ? tomorrow), 0 failed | not AI: 0" in out
+    assert "article text: keenable 1" in out and "usage: gemini 1/250" in out

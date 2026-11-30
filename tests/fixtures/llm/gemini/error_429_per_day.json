@@ -1,0 +1,16 @@
+{
+  "error": {
+    "code": 429,
+    "message": "You exceeded your current quota. Quota exceeded for metric: generate_content_free_tier_requests, limit: 500",
+    "status": "RESOURCE_EXHAUSTED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+        "violations": [
+          {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier", "quotaValue": "500"}
+        ]
+      },
+      {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "34s"}
+    ]
+  }
+}
