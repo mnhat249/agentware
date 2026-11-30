@@ -125,6 +125,8 @@ Priorities: **P1** = biggest value per effort, do first. Budgets assume the free
 
 ## 7. Waves and tasks (non-overlapping `owns`)
 
+> For two people, use the split in §10 instead of this single-team order.
+
 | Wave | ID | Task | Model | Owns |
 |---|---|---|---|---|
 | 0 | A1 | Activity "What came in" (§4) | sonnet | `app/monitor.py`, `ui/reader.py` (activity only), `ui/web/src/{types.ts,fake.ts,screens/Activity.tsx}`, tests |
@@ -151,3 +153,59 @@ Priorities: **P1** = biggest value per effort, do first. Budgets assume the free
 - [ ] A thread shows "new since last look" correctly across restarts.
 - [ ] Exported `.bib` compiles with `biber`/`bibtex` on a sample.
 - [ ] `RC all` passes; traces show every scholar call.
+
+---
+
+## 10. Split into two independent tracks (you · your teammate)
+
+Goal: two people work in parallel on separate branches without touching each other's files. The cut follows the data: **Track 1** owns everything that comes *from outside* about a paper (network, scholar APIs, LLM). **Track 2** owns everything that comes *from the reader* (feedback, ranking, queue, memory). Track 2 needs no network and no LLM calls, so it never competes for the free-tier budget.
+
+| | **Track 1 — Paper & ideas** (you) | **Track 2 — Reader & memory** (teammate) |
+|---|---|---|
+| Depth levels | Understand · Follow · Produce | Triage · Retain |
+| Features | A1, §3 `scholar/` layer, F6–F11, F12–F15, F20, F22, F23 | F1–F5, F16–F19, F21, F24 |
+| Network / LLM | yes (S2, HF, arXiv, OpenAlex; ≤ 20 paper-card calls/day) | none, except F24 (one GitHub raw fetch/day) |
+| Branch | `track/paper` (from `dev` after wave 0) | `track/reader` (from `dev` after wave 0) |
+| Effort | S + M + L + L + M ≈ 1 S, 2 M, 2 L | ≈ 3 S, 4 M, 1 L |
+
+### 10.1 Wave 0 — shared seams (do together, ~1–2 h, one commit on `dev` before splitting)
+These are the only files both tracks would otherwise edit. Fix them once, then nobody edits another track's file.
+1. **Migrations:** add both files now with the agreed tables — `store/0003_paper.sql` (Track 1: `paper_meta`, `paper_authors`, `threads`, `thread_papers`, `followed_authors`) and `store/0004_reader.sql` (Track 2: `feedback`, `profiles`, `profile_seeds`, `queue`, `takeaways`, `review_cards`, `ideas`, `idea_links`, `deadlines`) — and register both in `MIGRATIONS`. Later schema changes: a new file numbered at **merge time** by whoever merges second (the runner applies numbers in order, so two tracks must never both pick the same next number).
+2. **Python API:** `ui/reader.py` gets two empty mixins it inherits from — `ui/reader_paper.py` (Track 1) and `ui/reader_learn.py` (Track 2). Each track adds its bridge methods only in its own mixin.
+3. **TypeScript:** `types.ts` re-exports from new `types/paper.ts` and `types/learn.ts`; `fake.ts` spreads `fake/paper.ts` and `fake/learn.ts`; `api.ts` interface extends `PaperApi & LearnApi`.
+4. **Screens and slots:** `App.tsx` gets nav entries + empty screens `screens/Threads.tsx` (T1) and `screens/Review.tsx` (T2). `Story.tsx` (T1-owned) renders three slot components that start empty: `components/PaperCard.tsx` (T1), `components/StoryActions.tsx` and `components/WhyLine.tsx` (T2). `SettingsPage.tsx` renders `settings/ScholarSettings.tsx` (T1) and `settings/LearnSettings.tsx` (T2).
+5. **Egress:** add `api.semanticscholar.org`, `api.openalex.org`, and the aideadlin.es raw GitHub path to `safety/egress.py` + SAFETY.md in one go.
+
+### 10.2 Track 1 — Paper & ideas (you)
+| Order | Task | Features | Owns (only these) | Size |
+|---|---|---|---|---|
+| 1 | Activity "What came in" | A1 (§4) | `app/monitor.py`, `screens/Activity.tsx`, `ActivityView` in `types/paper.ts`, activity method moved into `reader_paper.py` | S |
+| 2 | Scholar layer | §3 | `scholar/**`, `0003_paper.sql` content, `settings/ScholarSettings.tsx` | M |
+| 3 | Paper card + quotes + prerequisites + self-check + level toggle | F6–F11 | `summarize/paper_card.py`, `summarize/validate.py`, `summarize/budget.py`, `components/PaperCard.tsx`, `Story.tsx` | L |
+| 4 | Threads, follow authors, earlier/later, scoop watch | F12–F15 | `threads/**`, `screens/Threads.tsx` | L |
+| 5 | BibTeX export, compare, related-work board | F20, F22, F23 | `export/bibtex.py`, `screens/Compare.tsx`, `threads/board.py` | M |
+
+### 10.3 Track 2 — Reader & memory (teammate)
+| Order | Task | Features | Owns (only these) | Size |
+|---|---|---|---|---|
+| 1 | 👍/👎 feedback storage + API | F1 (storage) | `app/feedback.py`, `0004_reader.sql` content, `components/StoryActions.tsx` | S |
+| 2 | Personal ranker, profiles, cold start with seed papers, why-line | F1–F4 | `pipeline/personal.py`, `pipeline/rank.py`, `screens/Setup.tsx`, `components/WhyLine.tsx`, `components/StoryCard.tsx`, `screens/Today.tsx` | L |
+| 3 | Importance label + daily cap + catch-up | F5 | `pipeline/importance.py` (uses metrics already in `raw_items`) | S |
+| 4 | Reading queue (now / this week / someday) | F16 | `learn/queue.py`, `screens/Saved.tsx` | M |
+| 5 | Takeaways + spaced review of terms and takeaways + weekly reflection | F17–F19 | `learn/review.py`, `learn/reflection.py`, `screens/Review.tsx`, `settings/LearnSettings.tsx` | M |
+| 6 | Idea log | F21 | `learn/ideas.py`, `screens/Ideas.tsx` | M |
+| 7 | Deadline calendar + `.ics` | F24 | `learn/deadlines.py`, `screens/Deadlines.tsx` | S |
+
+Track 2's ranker uses title + feed text (already stored) as the paper text, so it does not wait for Track 1's abstracts. Its seed papers are stored as arXiv ids; matching uses local text, not the S2 API.
+
+### 10.4 Rules while the tracks run
+- Each track edits only the files in its own "Owns" column plus its own new files; a needed change in the other track's file is a message to the other person, not an edit.
+- Each track merges into `dev` through its own PR; the second to merge rebases on `dev` first and renumbers any new migration.
+- Both tracks keep `RC all` green on their branch; traces must show every new network call (Track 1).
+- `progress.md`: each person adds their own log entry; on conflict keep both entries (newest first).
+
+### 10.5 Joint work after both tracks land (small, do together)
+- F5 + citations: add S2 influential citations (Track 1 data) to Track 2's importance label.
+- F17 + paper card: suggest takeaways from Track 1's paper card instead of writing them from scratch.
+- Ranker on abstracts: Track 2's ranker reads `paper_meta.abstract` when present.
+- Threads use the personal ranker to order "new since last look".

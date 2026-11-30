@@ -34,6 +34,14 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 — Split the depth plan into two independent tracks
+- **Models/agents:** Opus 5.5 (main session)
+- **Done:** added §10 to `docs/DEPTH-PLAN.md`. Track 1 "Paper & ideas" (user): A1 Activity, `scholar/` layer, paper card, threads, BibTeX/compare. Track 2 "Reader & memory" (teammate): feedback, personal ranker/profiles, importance, reading queue, spaced review, idea log, deadlines — no network/LLM. Wave 0 fixes the shared seams first (both migrations 0003/0004, reader mixins, split TS types/fake, UI slots, egress hosts).
+- **Files changed:** `docs/DEPTH-PLAN.md`, `progress.md`
+- **Tests run:** none (docs only).
+- **Open issues:** not committed or pushed yet; who takes which track can be swapped.
+- **Next:** 🧑 confirm the split; do Wave 0 together before branching.
+
 ### 2026-11-30 — Feature-depth review + plan (plan only, no code)
 - **Models/agents:** Opus 5.5 (review, plan) / 4 research subagents + 1 report writer (deep-research)
 - **Done:** branch `claude/app-review-feature-depth-ddebf9` fast-forwarded to `dev` @ `7f98c8a`. Reviewed the app and S09–S15; researched discovery tools, reading aids, researcher workflows and free scholarly APIs. Wrote `docs/DEPTH-PLAN.md`: 6 depth levels, `scholar/` metadata layer (Semantic Scholar, HF, arXiv, OpenAlex fallback), features F1–F24, amendments to S09–S15, new S16–S18, waves. Side mission planned as task A1 (Activity shows "What came in" per source instead of log lines) — not implemented, per the user.
