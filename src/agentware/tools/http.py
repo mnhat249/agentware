@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 
 from agentware import __version__
+from agentware.safety import egress
 from agentware.safety.killswitch import KillSwitch, KillSwitchTriggered
 from agentware.timeutil import utcnow
 from agentware.tools.cache import HttpCache
@@ -36,9 +37,7 @@ ALLOWED_SCHEMES = frozenset({"http", "https"})
 DEFAULT_MAX_RETRY_AFTER_S = 30.0
 POST_ERROR_BODY = 16_384  # LLM error bodies carry quota details we need to classify
 # Guardrail: the agent may only POST to these APIs (summaries and article text).
-POST_ALLOWED_HOSTS = frozenset(
-    {"generativelanguage.googleapis.com", "api.groq.com", "api.keenable.ai"}
-)
+POST_ALLOWED_HOSTS = egress.POST_ALLOWED_HOSTS
 
 
 # --- results and errors -------------------------------------------------------------
@@ -280,18 +279,6 @@ class HttpGateway:
         except InvalidUrlError as exc:
             self._emit(source, step, url, False, 0, started, error=exc, tool="http.post")
             raise
-        host = (httpx.URL(full_url).host or "").lower()
-        if host not in POST_ALLOWED_HOSTS:
-            violation = GuardrailViolation(f"POST to {host or url} is not allowed", url=url)
-            if self._trace is not None:
-                self._trace.emit(
-                    step,
-                    "error",
-                    error="GuardrailViolation",
-                    source=source,
-                    message=str(violation),
-                )
-            raise violation
         result = self._request(
             "POST",
             full_url,
@@ -331,6 +318,7 @@ class HttpGateway:
         if started is None:
             started = time.monotonic()
         tool = f"http.{method.lower()}"
+        self._guard(method, full_url, source=source, step=step)
         request_headers = dict(headers or {})
         if conditional and self._cache is not None:
             request_headers.update(self._cache.validators(full_url))
@@ -404,6 +392,30 @@ class HttpGateway:
             tool=tool,
         )
         raise failure
+
+    def _guard(self, method: str, url: str, *, source: str, step: str) -> None:
+        """Egress allowlist (``safety.egress``): refused requests are traced, never retried."""
+        if method.upper() == "GET":
+            return  # any host; the scheme is checked on every hop by _check_request
+        reason = egress.denial_reason(method, url)
+        if reason is None:
+            return
+        host = egress.host_of(url)
+        violation = GuardrailViolation(
+            f"{method.upper()} to {host or url} refused: {reason}", url=url
+        )
+        if self._trace is not None:
+            self._trace.emit(
+                step,
+                "error",
+                error="GuardrailViolation",
+                decision="egress_blocked",
+                method=method.upper(),
+                host=host,
+                source=source,
+                message=str(violation),
+            )
+        raise violation
 
     def commit_validators(self, source: str) -> None:
         """Remember ETag / Last-Modified of this source's responses (call after ingest)."""
