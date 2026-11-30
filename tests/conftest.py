@@ -10,8 +10,41 @@ import pytest
 from agentware.store import connect
 
 
+class FakeKeyring:
+    """In-memory stand-in for the Windows Credential Manager backend."""
+
+    def __init__(self) -> None:
+        self.store: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, name: str) -> str | None:
+        return self.store.get((service, name))
+
+    def set_password(self, service: str, name: str, value: str) -> None:
+        self.store[(service, name)] = value
+
+    def delete_password(self, service: str, name: str) -> None:
+        if (service, name) not in self.store:
+            from keyring.errors import PasswordDeleteError
+
+            raise PasswordDeleteError("not found")
+        del self.store[(service, name)]
+
+
 @pytest.fixture(autouse=True)
-def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def fake_keyring(monkeypatch: pytest.MonkeyPatch) -> FakeKeyring:
+    """No test ever reads or writes the real Credential Manager."""
+    from agentware import keys
+
+    backend = FakeKeyring()
+    monkeypatch.setattr(keys, "_backend", lambda: backend)
+    monkeypatch.setattr(keys, "_keyring_warning", None)
+    return backend
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(
+    fake_keyring: FakeKeyring, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
     """Every test gets its own data dir and traces dir; nothing touches %LOCALAPPDATA%."""
     home = tmp_path / "home"
     monkeypatch.setenv("AGENTWARE_HOME", str(home))
