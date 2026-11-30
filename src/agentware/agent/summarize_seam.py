@@ -20,6 +20,7 @@ from agentware.store import repo
 MODULE = "agentware.summarize"
 NOT_INSTALLED = "summaries unavailable: summarizer not installed"
 DEFAULT_PENDING = "summary pending"
+MAX_REASON_CHARS = 200
 
 Importer = Callable[[str], ModuleType]
 
@@ -62,13 +63,9 @@ def _summarize(ctx: RunContext, story_ids: list[int], importer: Importer) -> Sum
 
     run = getattr(module, "run", None)
     if not callable(run):
-        trace.emit(
-            "summarize",
-            "error",
-            error="AttributeError",
-            message=f"{MODULE} has no callable run()",
-        )
-        return SummaryOutcome.unavailable(story_ids, NOT_INSTALLED)
+        missing_run = AttributeError(f"{MODULE} has no callable run()")
+        trace.emit("summarize", "error", error="AttributeError", message=str(missing_run))
+        return SummaryOutcome.unavailable(story_ids, summarizer_error(missing_run))
     if not story_ids:
         return SummaryOutcome(available=True)
 
@@ -83,7 +80,7 @@ def _summarize(ctx: RunContext, story_ids: list[int], importer: Importer) -> Sum
         trace.emit("summarize", "error", error=type(exc).__name__, message=str(exc))
         return SummaryOutcome(available=True, pending={sid: reason for sid in story_ids})
 
-    outcome = adapt_result(result)
+    outcome = adapt_result(result, requested=story_ids)
     trace.emit(
         "summarize",
         "decision",
@@ -119,16 +116,24 @@ def _load_stories(ctx: RunContext, story_ids: list[int]) -> list[Story]:
 # --- duck-typed adapter (S04's SummaryResult shape is not frozen) --------------------
 
 
-def adapt_result(result: Any) -> SummaryOutcome:
+def adapt_result(result: Any, *, requested: Iterable[int] | None = None) -> SummaryOutcome:
     """Turn whatever ``summarize.run`` returned into a :class:`SummaryOutcome`.
 
-    Missing or oddly shaped attributes become empty values instead of errors.
+    Missing or oddly shaped attributes become empty values instead of errors. With
+    ``requested``, story ids that were not asked for are dropped.
     """
+    allowed = set(requested) if requested is not None else None
+
+    def keep(sid: int) -> bool:
+        return allowed is None or sid in allowed
+
+    pending = _reasons(getattr(result, "pending", None))
+    failed = _reasons(getattr(result, "failed", None))
     return SummaryOutcome(
         available=True,
-        done=_ids(getattr(result, "done", None)),
-        pending=_reasons(getattr(result, "pending", None)),
-        failed=_reasons(getattr(result, "failed", None)),
+        done=[sid for sid in _ids(getattr(result, "done", None)) if keep(sid)],
+        pending={sid: r for sid, r in pending.items() if keep(sid)},
+        failed={sid: r for sid, r in failed.items() if keep(sid)},
         usage=_usage(getattr(result, "usage", None)),
         new_terms=_terms(getattr(result, "new_terms", None)),
     )
@@ -139,10 +144,17 @@ def _story_id(value: Any) -> int | None:
         return None
     if isinstance(value, int):
         return value
+    if isinstance(value, str):
+        text = value.strip()
+        return int(text) if text.isascii() and text.isdigit() else None
     sid = getattr(value, "story_id", None)
     if isinstance(sid, int) and not isinstance(sid, bool):
         return sid
     return None
+
+
+def _reason(value: Any) -> str:
+    return str(value)[:MAX_REASON_CHARS] if value else DEFAULT_PENDING
 
 
 def _iter(value: Any) -> Iterable[Any]:
@@ -171,13 +183,13 @@ def _reasons(value: Any) -> dict[int, str]:
         for key, reason in value.items():
             sid = _story_id(key)
             if sid is not None:
-                out[sid] = str(reason) if reason else DEFAULT_PENDING
+                out[sid] = _reason(reason)
         return out
     for entry in _iter(value):
         sid = _story_id(entry)
         if sid is not None:
             reason = getattr(entry, "reason", None)
-            out[sid] = str(reason) if reason else DEFAULT_PENDING
+            out[sid] = _reason(reason)
     return out
 
 

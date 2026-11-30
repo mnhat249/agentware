@@ -20,7 +20,7 @@ from agentware.agent import (
     SummaryOutcome,
 )
 from agentware.agent.runner import RunnerDeps, RunOutcome, run_once
-from agentware.agent.status import read_status
+from agentware.agent.status import StatusWriter, read_status
 from agentware.collectors.base import CollectContext, SourceConfig
 from agentware.collectors.registry import Registry
 from agentware.config import NotifySettings, Settings
@@ -415,3 +415,63 @@ def test_warnings_are_traced() -> None:
     outcome = run_once(trigger="test", dry_run=True, deps=deps)
     assert outcome.warnings == ["bad settings"]
     assert any(e["event"] == "warning" for e in events_of(outcome))
+
+
+def test_paused_status_and_next_run_survive_a_run() -> None:
+    path = paths.data_dir() / "status.json"
+    later = NOW + timedelta(hours=1)
+    StatusWriter(path, clock=lambda: NOW).update(state="paused", next_run_at=later)
+    rec, col = Recorder(), FakeCollector()
+    outcome = run_once(trigger="test", deps=make_deps(rec, col))
+    assert outcome.status is RunStatus.OK
+    snap = read_status(path)
+    assert snap is not None and snap.state == "paused" and snap.next_run_at == later
+
+
+def test_shared_writer_is_used(tmp_path: Path) -> None:
+    writer = StatusWriter(tmp_path / "shared.json", clock=lambda: NOW)
+    rec, col = Recorder(), FakeCollector()
+    outcome = run_once(trigger="test", deps=make_deps(rec, col, status_writer=writer))
+    assert writer.snapshot.run_id == outcome.run_id and writer.snapshot.state == "idle"
+    assert not (paths.data_dir() / "status.json").exists()
+
+
+def test_trace_open_failure_stops_the_watcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agentware.agent import runner
+
+    def broken(*_a: Any, **_k: Any) -> Any:
+        raise OSError("no trace")
+
+    monkeypatch.setattr(runner.RunTrace, "open", broken)
+    killswitch = KillSwitch()
+    rec, col = Recorder(), FakeCollector()
+    with pytest.raises(OSError):
+        run_once(trigger="test", deps=make_deps(rec, col, killswitch=killswitch))
+    assert killswitch._watcher is None  # stopped by the ExitStack
+
+
+@pytest.mark.parametrize("where", ["summarize", "digest", "notify"])
+def test_kill_during_later_steps(where: str) -> None:
+    rec, col = Recorder(), FakeCollector()
+    killswitch = KillSwitch()
+
+    def trip(*_a: Any, **_k: Any) -> Any:
+        killswitch.stop(f"test: STOP in {where}")
+        killswitch.check()
+
+    overrides: dict[str, Any] = {
+        "summarize": {"summarizer": trip},
+        "digest": {"digest_writer": trip},
+        "notify": {"notifier": trip},
+    }[where]
+    outcome = run_once(trigger="test", deps=make_deps(rec, col, killswitch=killswitch, **overrides))
+    assert outcome.status is RunStatus.KILLED
+    events = events_of(outcome)
+    assert events[-1]["event"] == "run_end" and events[-1]["status"] == "killed"
+    assert not [e for e in events if e["event"] == "error" and e["step"] == where]
+    if where == "summarize":
+        assert rec.digest_inputs == [] and rec.notified == []
+    if where == "digest":
+        assert outcome.digest_path is None and rec.notified == []
+    status = read_status(paths.data_dir() / "status.json")
+    assert status is not None and status.state == "killed"

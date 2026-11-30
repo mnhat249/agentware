@@ -8,6 +8,7 @@ switch stops everything: status ``killed``, no digest, no notify, ``run_end`` st
 
 from __future__ import annotations
 
+import inspect
 import os
 import secrets
 import sqlite3
@@ -86,8 +87,14 @@ def default_gateway(
     )
 
 
-def default_embedder(_trace: TraceSink) -> Embedder | None:
-    return load_embedder()
+def default_embedder(trace: TraceSink) -> Embedder | None:
+    """``load_embedder(trace)`` when it takes the trace (F02), else ``load_embedder()``."""
+    loader: Callable[..., Embedder | None] = load_embedder
+    try:
+        takes_trace = bool(inspect.signature(loader).parameters)
+    except (TypeError, ValueError):
+        takes_trace = False
+    return loader(trace) if takes_trace else loader()
 
 
 @dataclass
@@ -96,6 +103,10 @@ class RunnerDeps:
 
     ``digest_writer`` / ``notifier`` / ``toast_sender`` left as None skip that step (traced
     as a ``decision``); the CLI wires the real ones from ``digest`` and ``notify``.
+
+    ``serve`` must pass ONE shared :class:`StatusWriter` as ``status_writer`` (the same one
+    the scheduler uses), so ``next_run_at`` and the paused state survive every run. Left
+    as None, each run makes its own writer seeded from the existing ``status.json``.
     """
 
     summarizer: Summarizer = summarize_step
@@ -362,18 +373,21 @@ def run_once(
         )
 
     status = RunStatus.RUNNING
-    killswitch.start_watcher(poll_s=deps.watcher_poll_s)
-    with (
-        closing(conn),
-        RunTrace.open(
-            deps.traces_dir(),
-            run_id=run_id,
-            started_at=started,
-            fallback_dir=deps.fallback_traces_dir(),
-            clock=deps.clock,
-        ) as raw_trace,
-        ExitStack() as stack,
-    ):
+    with ExitStack() as outer, ExitStack() as stack:
+        outer.enter_context(closing(conn))
+        # `agentware stop` from another process cancels this run; the watcher is stopped
+        # by the ExitStack even if opening the trace fails.
+        killswitch.start_watcher(poll_s=deps.watcher_poll_s)
+        outer.callback(killswitch.stop_watcher)
+        raw_trace = outer.enter_context(
+            RunTrace.open(
+                deps.traces_dir(),
+                run_id=run_id,
+                started_at=started,
+                fallback_dir=deps.fallback_traces_dir(),
+                clock=deps.clock,
+            )
+        )
         trace = StatusTrace(raw_trace, writer)
         run = _Run(
             deps=deps,

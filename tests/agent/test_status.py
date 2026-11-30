@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -137,3 +139,91 @@ def test_snapshot_parses_written_json(tmp_path: Path) -> None:
     _writer(path).update(usage={"gemini": 3}, last_error="x")
     snap = StatusSnapshot.model_validate_json(path.read_text(encoding="utf-8"))
     assert snap.usage == {"gemini": 3} and snap.last_error == "x"
+
+
+def test_writer_seeds_scheduler_fields_from_file(tmp_path: Path) -> None:
+    path = tmp_path / "status.json"
+    later = NOW + timedelta(minutes=30)
+    _writer(path).update(state="paused", next_run_at=later)
+
+    writer = _writer(path)  # a new writer (e.g. a separate run) keeps them
+    assert writer.snapshot.state == "paused" and writer.snapshot.next_run_at == later
+    writer.begin_run("r_2")
+    mid = read_status(path)
+    assert mid is not None and mid.state == "running"
+    writer.end_run()
+    snap = read_status(path)
+    assert snap is not None and snap.state == "paused" and snap.next_run_at == later
+
+
+def test_killed_wins_over_paused(tmp_path: Path) -> None:
+    path = tmp_path / "status.json"
+    _writer(path).update(state="paused")
+    writer = _writer(path)
+    writer.begin_run("r_1")
+    writer.end_run("killed")
+    snap = read_status(path)
+    assert snap is not None and snap.state == "killed"
+
+
+def test_begin_run_picks_up_next_run_written_by_another_writer(tmp_path: Path) -> None:
+    path = tmp_path / "status.json"
+    runner_writer = _writer(path)
+    later = NOW + timedelta(minutes=5)
+    _writer(path).update(next_run_at=later)  # e.g. the scheduler
+    runner_writer.begin_run("r_1")
+    runner_writer.end_run()
+    snap = read_status(path)
+    assert snap is not None and snap.next_run_at == later
+
+
+def test_two_writers_in_threads_never_collide(tmp_path: Path) -> None:
+    path = tmp_path / "status.json"
+    writers = [StatusWriter(path, pid=1), StatusWriter(path, pid=2)]
+    errors: list[BaseException] = []
+    results: list[bool] = []
+
+    def hammer(writer: StatusWriter) -> None:
+        try:
+            for i in range(50):
+                results.append(writer.update(items=i))
+        except BaseException as exc:  # pragma: no cover - the assertion reports it
+            errors.append(exc)
+
+    threads = [threading.Thread(target=hammer, args=(w,)) for w in writers]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert errors == []
+    assert all(results) and len(results) == 100
+    json.loads(path.read_text(encoding="utf-8"))
+    assert read_status(path) is not None
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_tool_call_writes_are_throttled(tmp_path: Path) -> None:
+    path = tmp_path / "status.json"
+    writes: list[int] = []
+
+    def counting(src: Path, dst: Path) -> None:
+        writes.append(1)
+        os.replace(src, dst)
+
+    writer = _writer(path, replace=counting)
+    clock = [100.0]
+    trace = StatusTrace(FakeTrace(), writer, monotonic=lambda: clock[0])
+    trace.emit("collect", "tool_call", source="a")
+    trace.emit("collect", "tool_call", source="b")
+    clock[0] += 0.5
+    trace.emit("collect", "tool_call", source="c")
+    assert len(writes) == 1
+    assert writer.snapshot.source == "c"  # kept in memory
+    first = read_status(path)
+    assert first is not None and first.source == "a"
+    clock[0] += 0.6
+    trace.emit("collect", "tool_call", source="d")
+    second = read_status(path)
+    assert len(writes) == 2 and second is not None and second.source == "d"
+    trace.emit("collect", "error", error="E")  # errors are never throttled
+    assert len(writes) == 3

@@ -154,7 +154,10 @@ def test_kill_switch_propagates(ctx: RunContext) -> None:
 def test_module_without_run(ctx: RunContext) -> None:
     ids = _stories(ctx.conn, 1)
     outcome = make_summarize_step(_importer(ModuleType(MODULE)))(ctx, ids)
-    assert outcome.available is False and set(outcome.pending) == set(ids)
+    assert outcome.available is False
+    assert outcome.pending == {ids[0]: "summarizer error: AttributeError"}
+    trace: FakeTrace = ctx.trace  # type: ignore[assignment]
+    assert [e["error"] for e in trace.events if e["event"] == "error"] == ["AttributeError"]
 
 
 def test_no_stories_does_not_call_run(ctx: RunContext) -> None:
@@ -208,3 +211,31 @@ def test_adapter_handles_none_and_garbage() -> None:
         out = adapt_result(result)
         assert out.available is True and out.done == [] and out.pending == {}
         assert out.usage == {}
+
+
+def test_adapter_accepts_digit_strings_and_caps_reasons() -> None:
+    result = SimpleNamespace(
+        done=["7", " 8 ", "x7", "-1", "\u0661"],
+        pending={"9": "r" * 500},
+        failed=[_Pending(10, "")],
+    )
+    out = adapt_result(result)
+    assert out.done == [7, 8]
+    assert out.pending == {9: "r" * 200}
+    assert out.failed == {10: "summary pending"}
+
+
+def test_adapter_drops_ids_that_were_not_requested() -> None:
+    result = SimpleNamespace(done=[1, 2, 99], pending={3: "later", 98: "x"}, failed={97: "y"})
+    out = adapt_result(result, requested=[1, 2, 3])
+    assert out.done == [1, 2] and out.pending == {3: "later"} and out.failed == {}
+
+
+def test_step_intersects_result_with_requested_ids(ctx: RunContext) -> None:
+    ids = _stories(ctx.conn, 1)
+
+    def run(_stories: list[Story], _ctx: RunContext) -> Any:
+        return SimpleNamespace(done=[ids[0], 12345])
+
+    outcome = make_summarize_step(_importer(_module(run)))(ctx, ids)
+    assert outcome.done == ids
