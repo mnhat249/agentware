@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import IO, Any
 
-from agentware import __version__, paths
+from agentware import __version__, keys_cli, paths
 from agentware.agent import runner
 from agentware.agent.contracts import (
     KEY_NEXT_RUN_AT,
@@ -137,6 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="download the embedding model (~67 MB) once; runs never download it",
     )
+    keys_cli.register(sub)
     return parser
 
 
@@ -181,6 +182,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return resume()
     if command == "embed":
         return embed_command(download=args.download)
+    if command == "keys":
+        return keys_cli.handle(args)
     return EXIT_USAGE  # pragma: no cover - argparse rejects unknown commands
 
 
