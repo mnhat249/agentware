@@ -10,6 +10,7 @@ import argparse
 import getpass
 import secrets
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -17,6 +18,7 @@ from typing import Any
 import httpx
 
 from agentware import keys, paths
+from agentware.config import load_settings
 from agentware.safety.killswitch import KillSwitch, KillSwitchTriggered
 from agentware.summarize import gemini, groq
 from agentware.timeutil import compact, utcnow
@@ -33,14 +35,14 @@ from agentware.trace.writer import RunTrace
 
 EXIT_FAILED = 1
 EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
 UNAVAILABLE_MESSAGE = (
     "Windows Credential Manager is not available; put the key in .env instead (see .env.example)."
 )
 KEENABLE_FETCH_URL = "https://api.keenable.ai/v1/fetch"
 GITHUB_USER_URL = "https://api.github.com/user"
 HF_WHOAMI_URL = "https://huggingface.co/api/whoami-v2"
-GEMINI_TEST_MODEL = "gemini-3.5-flash-lite"
-GROQ_TEST_MODEL = "llama-3.1-8b-instant"
+_FALLBACK_MODELS = {"gemini": "gemini-3.5-flash-lite", "groq": "llama-3.1-8b-instant"}
 TEST_TIMEOUT_S = 20.0
 
 # provider name -> environment variable / keyring user name
@@ -95,6 +97,7 @@ def handle(args: argparse.Namespace, *, transport: Transport | None = None) -> i
 
 
 def _status() -> int:
+    keys.reset_keyring_warning()
     for provider, name in PROVIDERS.items():
         source = keys.key_source(name)
         text = f"set ({source})" if source else "missing"
@@ -124,9 +127,12 @@ def _set(provider: str, *, from_stdin: bool) -> int:
     except ValueError as exc:
         print(f"Not saved: {exc}.", file=sys.stderr)
         return EXIT_USAGE
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         print("Not saved: no input.", file=sys.stderr)
         return EXIT_USAGE
+    except KeyboardInterrupt:
+        print("Not saved: cancelled.", file=sys.stderr)
+        return EXIT_INTERRUPTED
     try:
         keys.set_key(name, value)
     except ValueError as exc:
@@ -178,9 +184,11 @@ def _generic_verdict(exc: HttpStatusError) -> str:
 
 
 def _llm_verdict(
-    classify: Callable[[HttpStatusError], LLMError],
+    classify: Callable[[HttpStatusError], LLMError], *, accept_400: str = ""
 ) -> Callable[[HttpStatusError], str]:
     def verdict(exc: HttpStatusError) -> str:
+        if accept_400 and exc.status == 400 and accept_400 in exc.body:
+            return "ok"  # the key was accepted; only our tiny JSON answer was cut off
         error = classify(exc)
         if error.kind is LLMErrorKind.INVALID_KEY:
             return "invalid key"
@@ -193,21 +201,38 @@ def _llm_verdict(
     return verdict
 
 
+def _test_model(provider: str) -> str:
+    """Model for the probe: the first Gemini / last Groq model of the settings."""
+    try:
+        summarize = load_settings()[0].summarize
+        models = summarize.gemini_models if provider == "gemini" else summarize.groq_models
+        index = 0 if provider == "gemini" else -1
+        return models[index] if models else _FALLBACK_MODELS[provider]
+    except Exception:
+        return _FALLBACK_MODELS[provider]
+
+
 def _probe(provider: str, key: str) -> _Probe:
     schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
     if provider == "gemini":
         gem = gemini.build(
-            GEMINI_TEST_MODEL, api_key=key, system="Reply with JSON.", user="ok?", schema=schema
+            _test_model("gemini"), api_key=key, system="Reply with JSON.", user="ok?", schema=schema
         )
         body = gem.body
         body["generationConfig"]["maxOutputTokens"] = 16
         return _Probe("POST", gem.url, dict(gem.headers), body, _llm_verdict(gemini.classify))
     if provider == "groq":
         grq = groq.build(
-            GROQ_TEST_MODEL, api_key=key, system="Reply with JSON.", user="ok?", schema=schema
+            _test_model("groq"), api_key=key, system="Reply with JSON.", user="ok?", schema=schema
         )
-        grq.body["max_completion_tokens"] = 16
-        return _Probe("POST", grq.url, dict(grq.headers), grq.body, _llm_verdict(groq.classify))
+        grq.body["max_completion_tokens"] = 64
+        return _Probe(
+            "POST",
+            grq.url,
+            dict(grq.headers),
+            grq.body,
+            _llm_verdict(groq.classify, accept_400="json_validate_failed"),
+        )
     if provider == "keenable":
         return _Probe(
             "POST",
@@ -272,6 +297,8 @@ def _test(provider: str, transport: Transport | None) -> int:
     trace = RunTrace.open(
         paths.traces_dir(), run_id=run_id, fallback_dir=paths.fallback_traces_dir()
     )
+    started = time.monotonic()
+    verdict = "unexpected answer (HTTP 0)"
     try:
         trace.emit("keys_test", "run_start", provider=provider)
         killswitch = KillSwitch()
@@ -286,10 +313,20 @@ def _test(provider: str, transport: Transport | None) -> int:
             verdict = _run_probe(gateway, provider, _probe(provider, key))
         except KillSwitchTriggered:
             verdict = "stopped by the kill switch (run `agentware resume`)"
+        except ValueError:  # e.g. a key that cannot be sent in an HTTP header
+            verdict = "unexpected answer (HTTP 0)"
         finally:
             gateway.close()
-        trace.emit("keys_test", "decision", provider=provider, verdict=verdict)
+        trace.emit(
+            "keys_test", "decision", decision="keys_test", provider=provider, verdict=verdict
+        )
     finally:
+        trace.emit(
+            "keys_test",
+            "run_end",
+            status="ok" if verdict == "ok" else "failed",
+            ms=int((time.monotonic() - started) * 1000),
+        )
         trace.close()
     print(verdict)
     return 0 if verdict == "ok" else EXIT_FAILED

@@ -357,3 +357,159 @@ def test_trace_events_have_no_marker(traces_path: Path) -> None:
     events = [e for p in traces_path.glob("*.jsonl") for e in read_events(p)]
     assert any(e.get("event") == "decision" for e in events)
     assert MARKER not in json.dumps(events)
+
+
+# --- review fixes -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", ["ab​cd", "café-key", "has space", "tab\tin", "a\nb"])
+def test_set_key_rejects_non_ascii_or_spaces(bad: str) -> None:
+    with pytest.raises(ValueError, match="printable ASCII with no spaces") as info:
+        keys.set_key("GITHUB_TOKEN", bad)
+    assert bad not in str(info.value)
+
+
+def test_keys_test_bad_env_key_does_not_crash(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "tok​en")
+    rec = Recorder(httpx.Response(200, json={}))
+    assert _run(["keys", "test", "github"], rec.transport) == 1
+    assert capsys.readouterr().out.strip() == "unexpected answer (HTTP 0)"
+
+
+def test_groq_json_validate_failed_counts_as_ok(capsys: pytest.CaptureFixture[str]) -> None:
+    keys.set_key("GROQ_API_KEY", _key())
+    body = {"error": {"code": "json_validate_failed", "message": "bad json"}}
+    rec = Recorder(httpx.Response(400, json=body))
+    assert _run(["keys", "test", "groq"], rec.transport) == 0
+    assert capsys.readouterr().out.strip() == "ok"
+    assert json.loads(rec.requests[0].content)["max_completion_tokens"] == 64
+
+
+def test_probe_models_come_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    fake = SimpleNamespace(
+        summarize=SimpleNamespace(
+            gemini_models=["gem-first", "gem-2"], groq_models=["g1", "grq-last"]
+        )
+    )
+    monkeypatch.setattr(keys_cli, "load_settings", lambda: (fake, []))
+    keys.set_key("GEMINI_API_KEY", _key())
+    keys.set_key("GROQ_API_KEY", _key())
+    rec = Recorder(OK_GEMINI)
+    assert _run(["keys", "test", "gemini"], rec.transport) == 0
+    assert "gem-first" in str(rec.requests[0].url)
+    rec2 = Recorder(httpx.Response(200, json={"choices": []}))
+    assert _run(["keys", "test", "groq"], rec2.transport) == 0
+    assert json.loads(rec2.requests[0].content)["model"] == "grq-last"
+
+
+def test_probe_models_fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken() -> Any:
+        raise RuntimeError("bad settings")
+
+    monkeypatch.setattr(keys_cli, "load_settings", broken)
+    assert keys_cli._test_model("gemini") == "gemini-3.5-flash-lite"
+    assert keys_cli._test_model("groq") == "llama-3.1-8b-instant"
+
+
+def test_status_warning_survives_later_successful_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = {"n": 0}
+
+    class Flaky:
+        def get_password(self, service: str, name: str) -> str | None:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError("locked")
+            return None
+
+    monkeypatch.setattr(keys, "_backend", lambda: Flaky())
+    assert _run(["keys", "status"]) == 0
+    out = capsys.readouterr().out
+    assert calls["n"] == 5
+    assert out.count("warning:") == 1
+
+
+def test_trace_has_run_end_and_decision(traces_path: Path) -> None:
+    keys.set_key("GITHUB_TOKEN", _key())
+    assert _run(["keys", "test", "github"], Recorder(httpx.Response(401)).transport) == 1
+    events = [e for p in traces_path.glob("*.jsonl") for e in read_events(p)]
+    end = [e for e in events if e["event"] == "run_end"]
+    assert end
+    assert end[0]["status"] == "failed"
+    decision = next(e for e in events if e["event"] == "decision")
+    assert decision["decision"] == "keys_test"
+    assert decision["verdict"] == "invalid key"
+
+
+def test_keys_test_timeout_is_no_network(capsys: pytest.CaptureFixture[str]) -> None:
+    keys.set_key("GITHUB_TOKEN", _key())
+    rec = Recorder(httpx.ReadTimeout("slow"))
+    assert _run(["keys", "test", "github"], rec.transport) == 1
+    assert capsys.readouterr().out.strip() == "no network"
+
+
+def test_keys_test_with_stop_file_makes_no_request(capsys: pytest.CaptureFixture[str]) -> None:
+    from agentware import paths
+
+    keys.set_key("GITHUB_TOKEN", _key())
+    stop = paths.stop_file()
+    stop.parent.mkdir(parents=True, exist_ok=True)
+    stop.write_text("stop", encoding="utf-8")
+    rec = Recorder(httpx.Response(200, json={}))
+    assert _run(["keys", "test", "github"], rec.transport) == 1
+    assert rec.requests == []
+    assert "kill switch" in capsys.readouterr().out
+
+
+def test_clear_when_keyring_raises(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Broken:
+        def get_password(self, service: str, name: str) -> str:
+            raise OSError("locked")
+
+    monkeypatch.setattr(keys, "_backend", lambda: Broken())
+    assert _run(["keys", "clear", "gemini"]) == 1
+    assert "Windows Credential Manager is not available" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("exc", "code"), [(EOFError, 2), (KeyboardInterrupt, 130)])
+def test_set_prompt_aborted(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    exc: type[BaseException],
+    code: int,
+) -> None:
+    def boom(prompt: str = "") -> str:
+        raise exc
+
+    monkeypatch.setattr(keys_cli.getpass, "getpass", boom)
+    assert _run(["keys", "set", "gemini"]) == code
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_hf_401_and_github_403_without_rate_header(capsys: pytest.CaptureFixture[str]) -> None:
+    keys.set_key("HF_TOKEN", _key())
+    assert _run(["keys", "test", "hf"], Recorder(httpx.Response(401)).transport) == 1
+    assert capsys.readouterr().out.strip() == "invalid key"
+    keys.set_key("GITHUB_TOKEN", _key())
+    assert _run(["keys", "test", "github"], Recorder(httpx.Response(403, text="no")).transport) == 1
+    assert capsys.readouterr().out.strip() == "invalid key"
+
+
+@pytest.mark.parametrize(
+    ("provider", "name"), [("groq", "GROQ_API_KEY"), ("keenable", "KEENABLE_API_KEY")]
+)
+def test_trace_has_no_key_for_groq_and_keenable(
+    provider: str, name: str, traces_path: Path
+) -> None:
+    value = _key()
+    keys.set_key(name, value)
+    assert _run(["keys", "test", provider], Recorder(httpx.Response(401, json={})).transport) == 1
+    assert _trace_text(traces_path)
+    assert value not in _trace_text(traces_path)

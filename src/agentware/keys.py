@@ -71,6 +71,12 @@ def _backend() -> Any:
     return keyring.get_keyring()
 
 
+def reset_keyring_warning() -> None:
+    """Forget an earlier keyring failure (``keys status`` calls this once, then reads)."""
+    global _keyring_warning
+    _keyring_warning = None
+
+
 def keyring_warning() -> str | None:
     """One line about the last failed keyring read, or None (for ``keys status``)."""
     return _keyring_warning
@@ -83,7 +89,6 @@ def _keyring_get(name: str) -> str | None:
     except Exception as exc:  # any backend failure just means "not in the keyring"
         _keyring_warning = f"Credential Manager unavailable ({type(exc).__name__})"
         return None
-    _keyring_warning = None
     text = str(value).strip() if value is not None else ""
     return text or None
 
@@ -104,8 +109,8 @@ def set_key(name: str, value: str) -> None:
         raise ValueError("key is empty")
     if len(text) > MAX_KEY_LENGTH:
         raise ValueError(f"key is longer than {MAX_KEY_LENGTH} characters")
-    if any(ch in text for ch in "\r\n\x00"):
-        raise ValueError("key must be a single line")
+    if not (text.isascii() and text.isprintable()) or any(c.isspace() for c in text):
+        raise ValueError("key must be printable ASCII with no spaces")
     try:
         _backend().set_password(SERVICE, name, text)
     except Exception as exc:
