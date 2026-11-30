@@ -374,3 +374,46 @@ def test_glossary_fts_trigger(conn: sqlite3.Connection) -> None:
         )
     rows = conn.execute("SELECT rowid FROM glossary_fts WHERE glossary_fts MATCH 'experts'")
     assert len(rows.fetchall()) == 1
+
+
+def test_dateless_item_keeps_stored_published_at(conn: sqlite3.Connection) -> None:
+    _source(conn)
+    first = T0
+    later = T0 + timedelta(hours=6)
+    item_id = repo.upsert_raw_item(
+        conn, _item(published_at=first, date_is_estimated=True, fetched_at=first)
+    )
+    repo.upsert_raw_item(conn, _item(published_at=later, date_is_estimated=True, fetched_at=later))
+    loaded = repo.get_raw_item(conn, item_id)
+    assert loaded is not None
+    assert loaded.published_at == first and loaded.date_is_estimated is True
+    assert loaded.fetched_at == later
+
+
+def test_real_date_still_replaces_stored_date(conn: sqlite3.Connection) -> None:
+    _source(conn)
+    item_id = repo.upsert_raw_item(conn, _item(published_at=T0, date_is_estimated=True))
+    real = T0 - timedelta(days=2)
+    repo.upsert_raw_item(conn, _item(published_at=real, date_is_estimated=False))
+    loaded = repo.get_raw_item(conn, item_id)
+    assert loaded is not None
+    assert loaded.published_at == real and loaded.date_is_estimated is False
+
+
+def test_dated_item_not_downgraded_by_dateless_refresh(conn: sqlite3.Connection) -> None:
+    _source(conn)
+    real = T0 - timedelta(days=2)
+    item_id = repo.upsert_raw_item(conn, _item(published_at=real, date_is_estimated=False))
+    repo.upsert_raw_item(conn, _item(published_at=T0, date_is_estimated=True))
+    loaded = repo.get_raw_item(conn, item_id)
+    assert loaded is not None
+    assert loaded.published_at == real and loaded.date_is_estimated is False
+
+
+def test_success_with_keep_note_keeps_previous_note(conn: sqlite3.Connection) -> None:
+    _source(conn)
+    repo.record_source_result(conn, "hn", ok=True, at=T0, note="moved to X")
+    kept = repo.record_source_result(conn, "hn", ok=True, at=T0, keep_note=True)
+    assert kept.last_error == "moved to X"
+    cleared = repo.record_source_result(conn, "hn", ok=True, at=T0)
+    assert cleared.last_error is None

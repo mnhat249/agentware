@@ -32,6 +32,7 @@ class RssCollector:
         url = str(cfg.opt("url"))
         response = ctx.http.get(url, source=cfg.id)
         if isinstance(response, NotModified):
+            ctx.unchanged = True
             return []
         if response.moved_to:
             ctx.note(f"moved to {response.moved_to}")
@@ -48,36 +49,39 @@ class RssCollector:
         newest: datetime | None = None
         items: list[RawItem] = []
         for entry in feed.entries:
-            title = clean_text(entry.get("title"), limit=300)
-            link = str(entry.get("link") or "").strip()
-            if not title or not link:
-                ctx.skip("entry without title or link", item=link or title or None)
-                continue
-            published = parse_dt(entry.get("published_parsed") or entry.get("updated_parsed"))
-            if published is not None and (newest is None or published > newest):
-                newest = published
-            if prefix and not title.startswith(str(prefix)):
-                ctx.skip("title does not start with prefix", item=title[:80], prefix=prefix)
-                continue
-            if too_old(published, ctx.now, cfg.opt("max_age_days")):
-                ctx.skip_quietly("older than max_age_days")
-                continue
-            items.append(
-                RawItem(
-                    source_id=cfg.id,
-                    external_id=str(entry.get("id") or link or stable_id(cfg.id, title)),
-                    url=link,
-                    title=title,
-                    text=clean_text(_body(entry)),
-                    author=entry.get("author"),
-                    published_at=published or ctx.now,
-                    date_is_estimated=published is None,
-                    fetched_at=ctx.now,
-                    source_tags=[
-                        str(t.get("term")) for t in entry.get("tags") or [] if t.get("term")
-                    ],
+            try:
+                title = clean_text(entry.get("title"), limit=300)
+                link = str(entry.get("link") or "").strip()
+                if not title or not link:
+                    ctx.skip("entry without title or link", item=link or title or None)
+                    continue
+                published = parse_dt(entry.get("published_parsed") or entry.get("updated_parsed"))
+                if published is not None and (newest is None or published > newest):
+                    newest = published
+                if prefix and not title.startswith(str(prefix)):
+                    ctx.skip("title does not start with prefix", item=title[:80], prefix=prefix)
+                    continue
+                if too_old(published, ctx.now, cfg.opt("max_age_days")):
+                    ctx.skip_quietly("older than max_age_days")
+                    continue
+                items.append(
+                    RawItem(
+                        source_id=cfg.id,
+                        external_id=str(entry.get("id") or link or stable_id(cfg.id, title)),
+                        url=link,
+                        title=title,
+                        text=clean_text(_body(entry)),
+                        author=entry.get("author"),
+                        published_at=published or ctx.now,
+                        date_is_estimated=published is None,
+                        fetched_at=ctx.now,
+                        source_tags=[
+                            str(t.get("term")) for t in entry.get("tags") or [] if t.get("term")
+                        ],
+                    )
                 )
-            )
+            except Exception as exc:  # one malformed entry never fails the source
+                ctx.skip("malformed entry", error=f"{type(exc).__name__}: {exc}")
 
         stale_days = cfg.opt("stale_after_days")
         if stale_days and newest is not None and newest < ctx.now - timedelta(days=stale_days):

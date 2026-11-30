@@ -9,8 +9,10 @@ No module outside ``agentware.tools`` imports httpx.
 from __future__ import annotations
 
 import codecs
+import ipaddress
 import json
 import random
+import socket
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -29,6 +31,8 @@ from agentware.trace.writer import TraceSink
 USER_AGENT = f"Agentware/{__version__} (+https://github.com/mnhat249/agentware)"
 PERMANENT_REDIRECTS = frozenset({301, 308})
 ERROR_BODY_SNIPPET = 500
+ALLOWED_SCHEMES = frozenset({"http", "https"})
+DEFAULT_MAX_RETRY_AFTER_S = 30.0
 
 
 # --- results and errors -------------------------------------------------------------
@@ -97,10 +101,26 @@ class HttpStatusError(HttpError):
 
 
 class RateLimitedError(HttpError):
-    def __init__(self, *, url: str, retry_at: datetime | None) -> None:
+    def __init__(
+        self,
+        *,
+        url: str,
+        retry_at: datetime | None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         when = f", retry at {retry_at.astimezone().strftime('%H:%M')}" if retry_at else ""
         super().__init__(f"Rate limited{when}", url=url)
         self.retry_at = retry_at
+        # Lower-cased response headers (e.g. x-ratelimit-reset) so callers can defer.
+        self.headers: Mapping[str, str] = dict(headers or {})
+
+
+class InvalidUrlError(HttpError):
+    pass
+
+
+class BlockedUrlError(HttpError):
+    """Scheme other than http(s), or a loopback / private / link-local destination."""
 
 
 class HttpTimeoutError(HttpError):
@@ -140,9 +160,11 @@ class HttpGateway:
         timeout_s: float = 20.0,
         retries: int = 3,
         backoff_base_s: float = 1.0,
-        max_retry_after_s: float = 120.0,
+        max_retry_after_s: float = DEFAULT_MAX_RETRY_AFTER_S,
         max_body_bytes: int = 5 * 1024 * 1024,
         transport: httpx.BaseTransport | None = None,
+        allow_private_hosts: bool = False,
+        resolve_hosts: bool | None = None,
         sleep: Callable[[float], None] | None = None,
         rng: Callable[[], float] = random.random,
         clock: Callable[[], datetime] = utcnow,
@@ -159,12 +181,18 @@ class HttpGateway:
         self._rng = rng
         self._clock = clock
         self._closed = False
+        self._allow_private = allow_private_hosts
+        # Hostnames are resolved to catch names pointing at private ranges. With an injected
+        # (mock) transport there is no real network, so resolution is off unless asked for.
+        self._resolve_hosts = (transport is None) if resolve_hosts is None else resolve_hosts
+        self._pending: dict[str, list[tuple[str, HttpResponse]]] = {}
         self._client = httpx.Client(
             timeout=httpx.Timeout(timeout_s),
             follow_redirects=True,
             max_redirects=10,
             headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate"},
             transport=transport,
+            event_hooks={"request": [self._check_request]},
         )
         # Tripping the kill switch closes the client, which cancels in-flight requests.
         killswitch.on_stop(self.close)
@@ -195,8 +223,16 @@ class HttpGateway:
 
         Raises :class:`KillSwitchTriggered` or a subclass of :class:`HttpError`.
         """
-        full_url = str(httpx.URL(url, params=dict(params) if params else None))
         started = time.monotonic()
+        try:
+            parsed = httpx.URL(url)
+            if params:
+                parsed = parsed.copy_merge_params(dict(params))
+            full_url = str(parsed)
+        except (httpx.InvalidURL, ValueError, TypeError) as exc:
+            bad_url: HttpError = InvalidUrlError(f"Invalid URL: {exc}", url=url)
+            self._emit(source, step, url, conditional, 0, started, error=bad_url)
+            raise bad_url from exc
         request_headers = dict(headers or {})
         if conditional and self._cache is not None:
             request_headers.update(self._cache.validators(full_url))
@@ -239,11 +275,12 @@ class HttpGateway:
                     elapsed_ms=ms,
                 )
                 if conditional and self._cache is not None:
-                    self._cache.remember(full_url, result.headers)
+                    # Validators are stored only when the caller commits (after ingest).
+                    self._pending.setdefault(source, []).append((full_url, result))
             self._emit(source, step, full_url, conditional, attempts, started, result=result)
             return result
 
-        error = outcome.error or NetworkError("request failed", url=full_url)
+        failure = outcome.error or NetworkError("request failed", url=full_url)
         self._emit(
             source,
             step,
@@ -251,11 +288,23 @@ class HttpGateway:
             conditional,
             attempts,
             started,
-            error=error,
+            error=failure,
             status=outcome.status,
             redirects=outcome.redirects,
         )
-        raise error
+        raise failure
+
+    def commit_validators(self, source: str) -> None:
+        """Remember ETag / Last-Modified of this source's responses (call after ingest)."""
+        pending = self._pending.pop(source, [])
+        if self._cache is None:
+            return
+        for url, response in pending:
+            self._cache.commit(url, response)
+
+    def discard_validators(self, source: str) -> None:
+        """Forget this source's pending validators (ingest failed)."""
+        self._pending.pop(source, None)
 
     # --- internals ------------------------------------------------------------------
 
@@ -275,6 +324,10 @@ class HttpGateway:
                 return self._classify_status(url, status, resp.headers, body, redirects)
         except KillSwitchTriggered:
             raise
+        except HttpError as exc:  # raised by the request hook (blocked scheme / host)
+            return _Attempt(error=exc)
+        except httpx.InvalidURL as exc:
+            return _Attempt(error=InvalidUrlError(f"Invalid URL: {exc}", url=url))
         except httpx.TooManyRedirects:
             return _Attempt(error=RedirectLoopError("Redirect loop (more than 10 hops)", url=url))
         except httpx.TimeoutException:
@@ -290,6 +343,37 @@ class HttpGateway:
                 retry=True,
             )
 
+    def _check_request(self, request: httpx.Request) -> None:
+        """Runs for the first request and for every redirect hop."""
+        url = request.url
+        if url.scheme not in ALLOWED_SCHEMES:
+            raise BlockedUrlError(f"Blocked scheme: {url.scheme or '(none)'}", url=str(url))
+        if self._allow_private:
+            return
+        host = url.host
+        if not host:
+            raise BlockedUrlError("Blocked URL without host", url=str(url))
+        for address in self._addresses(host):
+            if _is_private(address):
+                raise BlockedUrlError(f"Blocked private or local address: {host}", url=str(url))
+
+    def _addresses(self, host: str) -> list[str]:
+        name = host.lower().rstrip(".")
+        if name == "localhost" or name.endswith(".localhost"):
+            return ["127.0.0.1"]
+        try:
+            ipaddress.ip_address(host.strip("[]"))
+            return [host.strip("[]")]
+        except ValueError:
+            pass
+        if not self._resolve_hosts:
+            return []
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except OSError:
+            return []  # unresolvable: the request itself fails with a network error
+        return [str(info[4][0]) for info in infos]
+
     def _raise_if_killed(self) -> None:
         if self._killswitch.is_stopped():
             raise KillSwitchTriggered("stopped by kill switch (request cancelled)")
@@ -302,12 +386,15 @@ class HttpGateway:
         body: str,
         redirects: list[Redirect],
     ) -> _Attempt:
+        lowered_headers = {k.lower(): v for k, v in headers.items()}
         if status == 429:
             retry_after = _parse_retry_after(headers.get("retry-after"), self._clock())
             if retry_after is not None and retry_after > self._max_retry_after_s:
                 return _Attempt(
                     error=RateLimitedError(
-                        url=url, retry_at=self._clock() + timedelta(seconds=retry_after)
+                        url=url,
+                        retry_at=self._clock() + timedelta(seconds=retry_after),
+                        headers=lowered_headers,
                     ),
                     status=status,
                     redirects=redirects,
@@ -316,7 +403,7 @@ class HttpGateway:
                 self._clock() + timedelta(seconds=retry_after) if retry_after is not None else None
             )
             return _Attempt(
-                error=RateLimitedError(url=url, retry_at=retry_at),
+                error=RateLimitedError(url=url, retry_at=retry_at, headers=lowered_headers),
                 retry=True,
                 retry_after_s=retry_after,
                 status=status,
@@ -424,6 +511,23 @@ class HttpGateway:
 
 
 # --- helpers ------------------------------------------------------------------------
+
+
+def _is_private(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
 
 
 def _ms_since(started: float) -> int:

@@ -54,3 +54,23 @@ def test_localappdata_used_by_default(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.delenv("AGENTWARE_HOME")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
     assert paths.data_dir() == tmp_path / "Local" / "Agentware"
+
+
+def test_warnings_do_not_contain_absolute_paths(tmp_path: Path) -> None:
+    bad = tmp_path / "settings.toml"
+    bad.write_text("interval_min = [", encoding="utf-8")
+    _, warnings = load_settings(bad)
+    assert warnings and str(tmp_path) not in " ".join(warnings)
+    assert "settings.toml" in warnings[0]
+
+    invalid = tmp_path / "other.toml"
+    invalid.write_text("interval_min = 1\n", encoding="utf-8")
+    _, warnings = load_settings(invalid)
+    assert warnings and str(tmp_path) not in " ".join(warnings)
+
+    _, warnings = load_settings(tmp_path)  # a directory: OSError text embeds the path
+    assert warnings and str(tmp_path) not in " ".join(warnings)
+
+
+def test_default_retry_after_cap_is_30() -> None:
+    assert Settings().http.max_retry_after_s == 30.0

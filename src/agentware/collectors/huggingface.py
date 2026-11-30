@@ -47,7 +47,11 @@ class HFPapersCollector:
             if isinstance(response, NotModified):
                 continue
             for entry in _json_list(response, "daily papers"):
-                item = self._to_item(ctx, entry)
+                try:
+                    item = self._to_item(ctx, entry)
+                except Exception as exc:  # one malformed paper never fails the source
+                    ctx.skip("malformed paper entry", error=f"{type(exc).__name__}: {exc}")
+                    continue
                 if item is not None and item.external_id not in items:
                     items[item.external_id] = item
         return list(items.values())
@@ -96,7 +100,11 @@ class HFModelsCollector:
             return []
         items: list[RawItem] = []
         for entry in _json_list(response, "models"):
-            item = self._to_item(ctx, entry)
+            try:
+                item = self._to_item(ctx, entry)
+            except Exception as exc:  # one malformed model never fails the source
+                ctx.skip("malformed model entry", error=f"{type(exc).__name__}: {exc}")
+                continue
             if item is not None:
                 items.append(item)
         return items

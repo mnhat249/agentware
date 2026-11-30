@@ -11,12 +11,13 @@ from __future__ import annotations
 import sqlite3
 import time
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from importlib import resources
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from agentware.collectors.base import (
     CollectContext,
@@ -50,8 +51,23 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
-def load_sources(user_file: Path | None = None) -> list[SourceConfig]:
-    """Sources from the packaged ``feeds.toml``, plus ``[[custom_rss]]`` from ``user_file``."""
+class SourceList(list[SourceConfig]):
+    """A list of sources that also carries warnings about skipped custom entries."""
+
+    warnings: list[str]
+
+    def __init__(self, items: list[SourceConfig], warnings: list[str] | None = None) -> None:
+        super().__init__(items)
+        self.warnings = list(warnings or [])
+
+
+def load_sources(user_file: Path | None = None) -> SourceList:
+    """Sources from the packaged ``feeds.toml``, plus ``[[custom_rss]]`` from ``user_file``.
+
+    A bad packaged file raises; a bad ``[[custom_rss]]`` entry is skipped and reported in
+    ``result.warnings`` (the registry writes them to the trace), the rest still load.
+    """
+    warnings: list[str] = []
     text = resources.files("agentware.collectors").joinpath("feeds.toml").read_text("utf-8")
     sources = parse_sources(tomllib.loads(text))
     if user_file is not None and user_file.exists():
@@ -59,16 +75,21 @@ def load_sources(user_file: Path | None = None) -> list[SourceConfig]:
             # utf-8-sig: Notepad and PowerShell 5 save UTF-8 with a BOM.
             user = tomllib.loads(user_file.read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-            raise FeedConfigError(f"{user_file} is not valid TOML: {exc}") from exc
-        defaults = user.get("defaults") or {}
+            raise FeedConfigError(f"{user_file.name} is not valid TOML: {exc}") from exc
+        defaults = user.get("defaults")
         packaged = tomllib.loads(text).get("defaults") or {}
-        merged = {**packaged, **defaults}
-        sources += _custom_rss(_as_list(user.get("custom_rss")), merged)
+        merged = {**packaged, **(defaults if isinstance(defaults, Mapping) else {})}
+        if "interval_min" in merged and not _valid_interval(merged["interval_min"]):
+            warnings.append(f"defaults.interval_min {merged['interval_min']!r} ignored")
+            merged["interval_min"] = packaged.get("interval_min", 60)
+        taken = {s.id for s in sources}
+        custom = _custom_rss(_as_list(user.get("custom_rss")), merged, taken, warnings.append)
+        sources += custom
     ids = [s.id for s in sources]
     duplicates = sorted({i for i in ids if ids.count(i) > 1})
     if duplicates:
         raise FeedConfigError(f"duplicate source ids: {', '.join(duplicates)}")
-    return sources
+    return SourceList(sources, warnings)
 
 
 def parse_sources(data: Mapping[str, Any]) -> list[SourceConfig]:
@@ -115,11 +136,51 @@ def parse_sources(data: Mapping[str, Any]) -> list[SourceConfig]:
 _META = frozenset({"name", "interval_min", "enabled", "id"})
 
 
-def _custom_rss(entries: list[Any], defaults: Mapping[str, Any]) -> list[SourceConfig]:
+def _valid_interval(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _check_custom(entry: Any, seen: set[str]) -> str:
+    """Return the entry's id, or raise FeedConfigError saying what is wrong."""
+    if not isinstance(entry, Mapping):
+        raise FeedConfigError("entry is not a table")
+    sid = entry.get("id")
+    if not isinstance(sid, str) or not sid.strip():
+        raise FeedConfigError("missing 'id'")
+    url = entry.get("url")
+    if not isinstance(url, str) or not url.strip():
+        raise FeedConfigError("missing 'url'")
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.hostname
+    except ValueError as exc:
+        raise FeedConfigError(f"invalid url ({exc})") from exc
+    if parts.scheme not in ("http", "https") or not host:
+        raise FeedConfigError("url must be an http(s) address")
+    if "interval_min" in entry and not _valid_interval(entry["interval_min"]):
+        raise FeedConfigError("interval_min must be a whole number above 0")
+    if f"custom:{sid}" in seen:
+        raise FeedConfigError("duplicate id")
+    return sid
+
+
+def _custom_rss(
+    entries: list[Any],
+    defaults: Mapping[str, Any],
+    taken: set[str],
+    warn: Callable[[str], None],
+) -> list[SourceConfig]:
+    """Each entry is validated on its own; a bad one is skipped with a warning."""
     feeds: list[dict[str, Any]] = []
-    for entry in entries:
-        sid = str(_require(entry, "id", "custom_rss"))
-        _require(entry, "url", f"custom_rss {sid}")
+    seen = set(taken)
+    for index, entry in enumerate(entries, start=1):
+        try:
+            sid = _check_custom(entry, seen)
+        except FeedConfigError as exc:
+            label = entry.get("id") if isinstance(entry, Mapping) else None
+            warn(f"custom_rss #{index}{f' ({label})' if label else ''} skipped: {exc}")
+            continue
+        seen.add(f"custom:{sid}")
         feeds.append({**entry, "id": f"custom:{sid}", "custom": True})
     return parse_sources({"defaults": defaults, "rss": feeds})
 
@@ -179,9 +240,11 @@ class Registry:
         conn: sqlite3.Connection,
         sources: list[SourceConfig],
         collectors: Mapping[str, Collector],
+        warnings: list[str] | None = None,
     ) -> None:
         self._conn = conn
         self._sources = sources
+        self._warnings = list(warnings or getattr(sources, "warnings", []))
         self._collectors = collectors
         missing = sorted({s.kind for s in sources} - set(collectors))
         if missing:
@@ -216,6 +279,9 @@ class Registry:
     ) -> CollectResult:
         """Fetch every due source. ``force`` ignores intervals (Run now), never pauses."""
         self.sync()
+        for message in self._warnings:
+            trace.emit("collect", "warning", message=message)
+        self._warnings = []
         result = CollectResult()
         for cfg in self._sources:
             if only is not None and cfg.id not in only:
@@ -270,18 +336,29 @@ class Registry:
             secrets=secrets,
         )
         started = time.monotonic()
+        _call(http, "discard_validators", cfg.id)
         try:
             items = self._collectors[cfg.kind].fetch(ctx)
+            ctx.flush_skips()
+            stored = self._store(items, now)
         except KillSwitchTriggered:
+            _call(http, "discard_validators", cfg.id)
             raise
         except Exception as exc:  # one source failing never stops the run
             ctx.flush_skips()
+            _call(http, "discard_validators", cfg.id)
             return self._record_failure(cfg, status, trace, now, exc, started)
-        ctx.flush_skips()
-        stored = self._store(items, now)
+        # Items are stored: only now is it safe to send conditional requests next time.
+        _call(http, "commit_validators", cfg.id)
         note = "; ".join(ctx.notes) or None
         repo.record_source_result(
-            self._conn, cfg.id, ok=True, at=now, item_count=len(stored), note=note
+            self._conn,
+            cfg.id,
+            ok=True,
+            at=now,
+            item_count=len(stored),
+            note=note,
+            keep_note=ctx.unchanged,
         )
         ms = int((time.monotonic() - started) * 1000)
         trace.emit(
@@ -339,6 +416,13 @@ class Registry:
                 repo.add_star_snapshot(self._conn, item.entity_key, item.metric_value, at=now)
             stored.append(item)
         return stored
+
+
+def _call(http: HttpClient, method: str, source_id: str) -> None:
+    """Call an optional gateway hook (fakes in tests may not have it)."""
+    hook = getattr(http, method, None)
+    if callable(hook):
+        hook(source_id)
 
 
 def default_collectors() -> dict[str, Collector]:

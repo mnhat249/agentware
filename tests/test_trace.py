@@ -113,3 +113,18 @@ def test_concurrent_emits_do_not_interleave(tmp_path: Path) -> None:
     trace.close()
     assert trace.path is not None
     assert len(read_events(trace.path)) == 200
+
+
+def test_secret_query_params_are_redacted_in_urls() -> None:
+    url = "https://api.example.com/v1/x?q=llm&api_key=SECRET123&Token=abc&page=2&sig=zz#frag"
+    cleaned = redact({"input": {"url": url}, "note": "see https://e.com/?key=k1&a=b"})
+    out = cleaned["input"]["url"]
+    assert "SECRET123" not in out and "abc" not in out and "zz" not in out
+    assert "q=llm" in out and "page=2" in out
+    assert f"api_key={REDACTED}" in out
+    assert cleaned["note"] == f"see https://e.com/?key={REDACTED}&a=b"
+
+
+def test_harmless_query_params_untouched() -> None:
+    url = "https://e.com/search?query=keyboard&monkey=1&tokens=5"
+    assert redact({"u": url})["u"] == url

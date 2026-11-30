@@ -24,7 +24,7 @@ from agentware.tools.http import HttpStatusError, NotModified, RateLimitedError
 
 SEARCH_URL = "https://api.github.com/search/repositories"
 API_HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-_PRERELEASE = re.compile(r"[-.](rc|alpha|beta|pre|dev|nightly)\d*\b", re.IGNORECASE)
+_PRERELEASE = re.compile(r"(?:[-.]|(?<=\d))(rc|alpha|beta|pre|dev|nightly)\d*\b", re.IGNORECASE)
 
 
 def _auth_headers(ctx: CollectContext) -> dict[str, str]:
@@ -35,14 +35,19 @@ def _auth_headers(ctx: CollectContext) -> dict[str, str]:
     return headers
 
 
-def _rate_limit_reset(exc: HttpStatusError) -> datetime | None:
-    """GitHub signals an exhausted search quota with 403/429 and remaining == 0."""
-    if exc.status not in (403, 429) or exc.headers.get("x-ratelimit-remaining") != "0":
+def _rate_limit_reset(exc: HttpStatusError, now: datetime) -> datetime | None:
+    """GitHub signals a rate limit with 403/429 plus ``retry-after`` or remaining == 0."""
+    if exc.status not in (403, 429):
+        return None
+    retry_after = exc.headers.get("retry-after", "").strip()
+    if retry_after.isdigit():
+        return now + timedelta(seconds=int(retry_after))
+    if exc.headers.get("x-ratelimit-remaining") != "0":
         return None
     reset = exc.headers.get("x-ratelimit-reset", "")
     if reset.isdigit():
         return datetime.fromtimestamp(int(reset), UTC)
-    return datetime.now(UTC) + timedelta(minutes=1)
+    return now + timedelta(minutes=1)
 
 
 class GitHubSearchCollector:
@@ -68,13 +73,19 @@ class GitHubSearchCollector:
                     },
                     headers=_auth_headers(ctx),
                 )
-            except HttpStatusError as exc:
-                reset = _rate_limit_reset(exc)
-                if reset is None:
-                    raise
+            except (HttpStatusError, RateLimitedError) as exc:
+                if isinstance(exc, RateLimitedError):
+                    reset = exc.retry_at or ctx.now + timedelta(minutes=1)
+                else:
+                    maybe_reset = _rate_limit_reset(exc, ctx.now)
+                    if maybe_reset is None:
+                        raise
+                    reset = maybe_reset
                 # Stop this run's GitHub calls; keep what we already have.
                 if not by_key:
-                    raise RateLimitedError(url=exc.url, retry_at=reset) from exc
+                    raise RateLimitedError(
+                        url=exc.url, retry_at=reset, headers=exc.headers
+                    ) from exc
                 ctx.note(f"Rate limited, resets at {reset.astimezone().strftime('%H:%M')}")
                 break
             if isinstance(response, NotModified):
@@ -93,7 +104,7 @@ class GitHubSearchCollector:
                 assert item.entity_key is not None
                 if item.entity_key in by_key:
                     known = by_key[item.entity_key]
-                    known.source_tags = known.source_tags + item.source_tags
+                    known.source_tags = list(dict.fromkeys(known.source_tags + item.source_tags))
                 else:
                     by_key[item.entity_key] = item
         return list(by_key.values())
@@ -147,6 +158,7 @@ class GitHubReleasesCollector:
         url = f"https://github.com/{repo_name}/releases.atom"
         response = ctx.http.get(url, source=ctx.config.id)
         if isinstance(response, NotModified):
+            ctx.unchanged = True
             return []
         feed = feedparser.parse(response.content)
         if feed.bozo and not feed.entries:

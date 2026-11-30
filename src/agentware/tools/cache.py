@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from agentware.store import repo
 from agentware.timeutil import utcnow
+
+if TYPE_CHECKING:
+    from agentware.tools.http import HttpResponse
 
 
 class HttpCache:
@@ -27,12 +31,19 @@ class HttpCache:
             headers["If-Modified-Since"] = entry.last_modified
         return headers
 
-    def remember(self, url: str, response_headers: Mapping[str, str]) -> None:
-        """Store the validators from a 200 response (only when it sent some)."""
-        lowered = {k.lower(): v for k, v in response_headers.items()}
+    def commit(self, url: str, response: HttpResponse) -> None:
+        """Remember the validators of a 200 once its items were stored.
+
+        Never stores validators of a truncated body; a 200 that sent no validators deletes
+        the cached row so the next request is unconditional.
+        """
+        if response.truncated:
+            return
+        lowered = {k.lower(): v for k, v in response.headers.items()}
         etag = lowered.get("etag")
         last_modified = lowered.get("last-modified")
         if not etag and not last_modified:
+            repo.delete_http_cache(self._conn, url)
             return
         repo.put_http_cache(
             self._conn,
