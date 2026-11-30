@@ -320,3 +320,33 @@ def test_groq_out_of_requests_marks_model_exhausted(
     summarizer(conn, gateway, fake_trace, tmp_path, {"GROQ_API_KEY": "test-" + "g" * 20}).run([sid])
     usage = repo.get_usage(conn, "groq", "openai/gpt-oss-20b", "2026-11-30")
     assert usage.exhausted_until is not None
+
+
+def test_places_are_reserved_for_arxiv_papers(
+    conn: sqlite3.Connection, gateway: HttpGateway, fake_trace: FakeTrace, tmp_path: Path
+) -> None:
+    news = stories(conn, 4)
+    register(conn, {"arxiv": "arxiv"})
+    papers = []
+    for i in range(3):
+        link = f"https://arxiv.org/abs/2611.0000{i}"
+        [item] = store(conn, [make_item("arxiv", f"2611.0000{i}", f"Paper {i}", link, now=NOW)])
+        sid = repo.create_story(
+            conn, Story(title=f"Paper {i}", first_seen_at=NOW, last_seen_at=NOW)
+        )
+        repo.attach_item_to_story(conn, sid, item.id or 0, seen_at=NOW)
+        papers.append(sid)
+    settings = Settings()
+    settings.summarize.max_stories_per_run = 4
+    settings.summarize.arxiv_reserved = 2
+    router = summarizer(conn, gateway, fake_trace, tmp_path, {}, settings)
+    batch, later = router._pick_batch([*news, *papers])
+    assert len(batch) == 4 and len([s for s in batch if s in papers]) == 2
+    assert batch[2:] == news[:2]
+    assert sorted(batch + later) == sorted(news + papers)
+
+    settings.summarize.arxiv_reserved = 0
+    assert router._pick_batch([*news, *papers])[0] == news
+    # No papers queued: nothing is lost to the reservation.
+    settings.summarize.arxiv_reserved = 2
+    assert router._pick_batch(news)[0] == news

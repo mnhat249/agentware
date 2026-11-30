@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -294,3 +295,18 @@ def test_replace_gives_up_after_three_tries(
         write(inp(story()), tmp_path)
     assert calls["n"] == 3
     assert list(tmp_path.iterdir()) == []
+
+
+def test_arxiv_papers_get_their_own_section() -> None:
+    paper = story(story_id=2, title="A paper", title_en="A paper in English", label="none")
+    base = inp(story(), terms=(term(),))
+    text = render(replace(base, papers=(paper,)))
+    main, rest = text.split("## New arXiv papers")
+    assert "A paper in English" in rest and "A paper in English" not in main
+    assert rest.index("A paper in English") < rest.index("## New terms this run")
+    assert "## New arXiv papers" not in render(base)
+
+
+def test_only_papers_is_not_an_empty_digest() -> None:
+    text = render(replace(inp(), papers=(story(),)))
+    assert "No new stories" not in text and "## New arXiv papers" in text

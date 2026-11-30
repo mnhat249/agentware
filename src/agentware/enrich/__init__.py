@@ -22,8 +22,11 @@ from agentware.store import repo
 from agentware.tools.llm import Poster
 from agentware.trace.writer import TraceSink
 
-# Discussion pages: the article is what they link to, not the page itself.
-SKIP_HOSTS = frozenset({"news.ycombinator.com", "bsky.app", "www.bsky.app"})
+# Discussion pages (the article is what they link to) and arXiv: the abstract is already
+# stored with the item, so the page is not fetched.
+SKIP_HOSTS = frozenset(
+    {"news.ycombinator.com", "bsky.app", "www.bsky.app", "arxiv.org", "export.arxiv.org"}
+)
 CACHE_HOURS = 24
 _SCRIPTISH = re.compile(r"(?is)<(script|style|form)\b.*?</\1>")
 

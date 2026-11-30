@@ -10,11 +10,15 @@ import pytest
 from agentware.collectors.arxiv import ArxivCollector
 from agentware.collectors.base import CollectorError
 from agentware.collectors.registry import default_collectors, load_sources
-from agentware.models import Field, RawItem
+from agentware.config import RankSettings
+from agentware.enrich import SKIP_HOSTS
+from agentware.models import Field, RawItem, StoryLabel
 from agentware.pipeline.canonical import entity_key_for_url
 from agentware.pipeline.fields import from_tags
 from agentware.pipeline.filter import JunkFilter, Verdict, is_ai_only
+from agentware.pipeline.rank import compute
 from agentware.safety.killswitch import KillSwitch
+from agentware.store.repo import RankingRow
 from agentware.tools.http import HttpGateway, RateLimitedError
 from tests.collectors.conftest import Harness, config, fixture_bytes
 from tests.conftest import FakeTrace
@@ -188,3 +192,33 @@ def test_arxiv_is_a_packaged_source() -> None:
     assert source.kind == "arxiv" and source.enabled and source.interval_min == 360
     assert source.opt("categories") == ["cs.AI", "cs.CL", "cs.CV", "cs.LG"]
     assert "arxiv" in default_collectors()
+
+
+def test_paper_only_stories_do_not_take_or_inflate_labels() -> None:
+    def row(story_id: int, kind: str, metric: float | None) -> RankingRow:
+        return RankingRow(
+            story_id=story_id,
+            source_id=kind,
+            kind=kind,
+            metric_value=metric,
+            published_at=NOW,
+            first_seen_at=NOW,
+            importance=None,
+        )
+
+    news = [row(i, "hackernews", float(i)) for i in range(1, 21)]
+    papers = [row(i, "arxiv", None) for i in range(100, 300)]
+    both = [row(500, "arxiv", None), row(500, "hf_papers", 900.0)]
+    alone = compute(news, now=NOW, weights=RankSettings())
+    mixed = compute(news + papers + both, now=NOW, weights=RankSettings())
+    by_id = {r.story_id: r for r in mixed}
+    assert all(by_id[i].paper_only and by_id[i].label is StoryLabel.NONE for i in range(100, 300))
+    assert not by_id[500].paper_only  # also seen elsewhere: ranked like any story
+    hot = [r for r in mixed if r.label is StoryLabel.HOT]
+    assert len(hot) == 2 and len([r for r in alone if r.label is StoryLabel.HOT]) == 1
+    labelled = [r for r in mixed if r.label is not StoryLabel.NONE]
+    assert len(labelled) == 5  # 20 % of the 21 non-paper stories, not of 221
+
+
+def test_arxiv_pages_are_never_fetched_for_article_text() -> None:
+    assert {"arxiv.org", "export.arxiv.org"} <= SKIP_HOSTS

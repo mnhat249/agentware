@@ -141,6 +141,21 @@ class Summarizer:
         self._requests_made = 0
         self.result = SummaryResult()
 
+    def _pick_batch(self, queue: list[int]) -> tuple[list[int], list[int]]:
+        """Split the queue into this run's stories and the ones that wait.
+
+        ``arxiv_reserved`` places go to arXiv papers first (they rank below fresh news and
+        would otherwise rarely be reached); the other places keep the queue's order.
+        """
+        cfg = self._settings.summarize
+        limit = cfg.max_stories_per_run
+        reserved = min(cfg.arxiv_reserved, limit)
+        papers = repo.stories_with_source_kind(self._conn, queue, kind="arxiv")[:reserved]
+        taken = set(papers)
+        now_batch = [*papers, *(s for s in queue if s not in taken)][:limit]
+        chosen = set(now_batch)
+        return now_batch, [s for s in queue if s not in chosen]
+
     # --- public -----------------------------------------------------------------------
 
     def run(
@@ -153,7 +168,7 @@ class Summarizer:
             for s in repo.story_ids_without_done_summary(self._conn, queue)
             if repo.get_story(self._conn, s)
         ]
-        now_batch, later = queue[: cfg.max_stories_per_run], queue[cfg.max_stories_per_run :]
+        now_batch, later = self._pick_batch(queue)
         for story_id in later:
             self._set_pending(story_id, "waiting for the next run")
 
