@@ -63,6 +63,8 @@ class SummarizeSettings(_Section):
     batch_size: int = Field(default=10, ge=1, le=20)
     batch_size_with_text: int = Field(default=5, ge=1, le=20)
     max_stories_per_run: int = Field(default=40, ge=0, le=500)
+    # Of those, how many are kept for arXiv papers (they rank below fresh news).
+    arxiv_reserved: int = Field(default=20, ge=0, le=500)
     pace_s: float = Field(default=4.5, ge=0, le=60)  # between requests (~13 per minute)
     gemini_daily_cap: int = Field(default=450, ge=0)  # requests per model per Pacific day
     groq_daily_cap: int = Field(default=900, ge=0)
@@ -82,6 +84,8 @@ class GlossarySettings(_Section):
 class DigestSettings(_Section):
     top_n: int = Field(default=20, ge=1, le=100)
     group_by_field: bool = False
+    # Size of the separate "New arXiv papers" section (0 turns it off).
+    arxiv_papers: int = Field(default=15, ge=0, le=100)
 
 
 class Settings(_Section):

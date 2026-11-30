@@ -114,6 +114,8 @@ class DigestInput:
     stories: tuple[DigestStory, ...]
     new_terms: tuple[NewTerm, ...]
     group_by_field: bool
+    # arXiv papers outside ``stories``, shown in their own section (never notified).
+    papers: tuple[DigestStory, ...] = ()
 
 
 @dataclass(frozen=True)

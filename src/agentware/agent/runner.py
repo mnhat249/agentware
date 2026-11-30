@@ -275,6 +275,7 @@ class _Run:
             decision="digest_written",
             file=path.name,
             stories=len(inp.stories),
+            papers=len(inp.papers),
             new_terms=len(inp.new_terms),
         )
         return path
@@ -298,12 +299,14 @@ class _Run:
         self, ranked: list[Ranked], summary: SummaryOutcome | None, now: datetime
     ) -> DigestInput:
         names = {s.source_id: s.name for s in repo.list_source_statuses(self.conn)}
-        stories: list[DigestStory] = []
-        for entry in ranked[: self.settings.digest.top_n]:
-            story = repo.get_story(self.conn, entry.story_id)
-            if story is None:
-                continue
-            stories.append(self._digest_story(story, entry, summary, names))
+        # With the papers section on, stories known only from arXiv stay out of the main list.
+        separate = self.settings.digest.arxiv_papers > 0
+        main = [e for e in ranked if not (separate and e.paper_only)]
+        main = main[: self.settings.digest.top_n]
+        listed = {e.story_id for e in main}
+        rest = [e for e in ranked if e.story_id not in listed]
+        stories = self._digest_stories(main, summary, names)
+        papers = self._digest_stories(self._paper_entries(rest), summary, names)
         terms = tuple(summary.new_terms) if summary is not None else ()
         return DigestInput(
             run_id=self.run_id,
@@ -311,7 +314,32 @@ class _Run:
             stories=tuple(stories),
             new_terms=terms,
             group_by_field=self.settings.digest.group_by_field,
+            papers=tuple(papers),
         )
+
+    def _paper_entries(self, rest: list[Ranked]) -> list[Ranked]:
+        """arXiv papers not in the main list: summarized ones first, then by rank."""
+        limit = self.settings.digest.arxiv_papers
+        if not limit:
+            return []
+        by_id = {entry.story_id: entry for entry in rest}
+        ids = repo.stories_with_source_kind(self.conn, list(by_id), kind="arxiv")
+        pending = set(repo.story_ids_without_done_summary(self.conn, ids))
+        ordered = sorted(ids, key=lambda i: i in pending)  # stable: rank order is kept
+        return [by_id[i] for i in ordered[:limit]]
+
+    def _digest_stories(
+        self,
+        entries: list[Ranked],
+        summary: SummaryOutcome | None,
+        names: Mapping[str, str],
+    ) -> list[DigestStory]:
+        out: list[DigestStory] = []
+        for entry in entries:
+            story = repo.get_story(self.conn, entry.story_id)
+            if story is not None:
+                out.append(self._digest_story(story, entry, summary, names))
+        return out
 
     def _digest_story(
         self,

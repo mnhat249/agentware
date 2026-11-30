@@ -27,6 +27,7 @@ from agentware.models import Field, StoryLabel
 LATEST_NAME = "latest.md"
 LINK_REMOVED = "[link removed]"
 OTHER_GROUP = "Other"
+PAPERS_HEADING = "New arXiv papers"
 
 _TLDS = (
     "com|net|org|io|ai|dev|app|co|info|biz|xyz|me|us|uk|de|fr|ru|cn|jp|in|edu|gov|to|ly|sh|tv"
@@ -155,7 +156,7 @@ def render(inp: DigestInput) -> str:
     """Render the digest as Markdown text."""
     stamp = inp.generated_at.strftime("%Y-%m-%d %H:%M %Z").strip()
     lines = [f"# AI News Digest, {stamp}", ""]
-    if not inp.stories:
+    if not inp.stories and not inp.papers:
         lines += ["No new stories", ""]
     elif inp.group_by_field:
         for name, stories in _groups(inp.stories):
@@ -164,6 +165,10 @@ def render(inp: DigestInput) -> str:
                 lines += _render_story(story)
     else:
         for story in inp.stories:
+            lines += _render_story(story)
+    if inp.papers:
+        lines += [f"## {PAPERS_HEADING}", ""]
+        for story in inp.papers:
             lines += _render_story(story)
     if inp.new_terms:
         lines += _render_terms(inp.new_terms)

@@ -34,6 +34,103 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 13:55 UTC — Add arXiv as a direct source
+- **Models/agents:** Sonnet 5.5 (main session, implemented directly) · Haiku `test-runner` (verify)
+- **Done:** `collectors/arxiv.py` (official API, one request per fetch, newest 100 submissions in cs.AI/cs.CL/cs.CV/cs.LG, abstract-page links, `arxiv:<id>` entity key, versions collapse, error feed → source failure); `[arxiv]` in `feeds.toml` (interval 360 min); gateway spaces retries to `export.arxiv.org` by >= 3 s; papers are AI-only and skip the junk word rules; display-title authority 4; README + SAFETY.md. Branch `feature/arxiv` from `dev` ef1ceb9. Also ran the app on `dev` once more (13:45 UTC: exit 0, 40 more summaries, 64 pending).
+- **Files changed:** `src/agentware/collectors/{arxiv.py,registry.py,feeds.toml}`, `pipeline/{filter,run}.py`, `tools/http.py`, `tests/collectors/test_arxiv.py`, `tests/fixtures/arxiv/query.xml`, `README.md`, `SAFETY.md`, `progress.md`
+- **Tests run:** `ruff format --check` → 148 files already formatted · `ruff check` → All checks passed! · `mypy src` → no issues in 81 files · `pytest -q` → 814 passed, 2 skipped · arXiv tests 12 passed · live `run --once --sources-only --source arxiv` → 100 items, 1 request, exit 0. (`run-checks.js` fails here: its Python is not the worktree venv.)
+- **Open issues:** ranking preview on a copy of the real DB: 100 arXiv stories, **0 in the top 20** (best rank 27), because papers have no metric and are 3 days old on a Monday → not in the digest by default. Untested: timeouts, truncated feed, cross-source merge with HF Daily Papers. Not merged into `dev`, not pushed.
+- **Next:** user chooses how to prioritise arXiv and approves merging into `dev`.
+
+### 2026-11-30 07:05 UTC — Verify + review S01–S03, plan non-S04 work (in progress)
+- **Models/agents:** Opus (main) · 3 × Opus `reviewer` (S01, S02, S03) · Haiku `test-runner` (dev) · Opus `planner` · `implementer` F01 (Sonnet) + F02 (Opus)
+- **Done:**
+  - Independent review: S01 `changes(0/2)` (params replace the URL query; ETag saved before ingest), S02 `changes(0/2)` (dateless items reset to `now` every run; one bad custom feed fails the run), S03 `changes(1/1)` (BLOCKER: probation state never loaded in production; maintenance failure fails the run).
+  - Fix tasks dispatched in parallel on `task/review-fixes/F01` (S01+S02 findings + 9 minors) and `task/review-fixes/F02` (S03 findings + 8 minors), both from `origin/dev`.
+  - Plan `post-s03-non-s04` (draft): 15 tasks, 4 waves — S05 (contracts, runner + summarize seam, scheduler, digest, notify, egress allowlist + `post_json`, CLI `serve/watch/stories`, Trap Pack), S06 Part B (app API, custom topics), S08 (single instance, autostart, keyring, PyInstaller, docs), T14 glue once S04 lands. Excluded: S06 Figma (human), glossary seed (S04 area), tray/toasts (need the toolkit decision).
+- **Files changed:** `progress.md`; local only: `.claude/plans/review-fixes-s01-s03*`, `.claude/plans/post-s03-non-s04.md`
+  - User cut the plan to **S05 only** (T00–T07, T04; T14 if S04 lands). T08–T13 (S06 Part B, S08) marked `cut`. T00 (contracts, Opus) dispatched on `task/post-s03-non-s04/T00`.
+- **Tests run (Haiku test-runner on `origin/dev` 9b51a1a, Python 3.12.16):** `ruff format --check` → 60 files already formatted (0) · `ruff check` → All checks passed! (0) · `mypy src` → no issues in 35 files (0) · `pytest -q` → 223 passed (0), also 223 passed with sockets blocked · `run --once --dry-run` → ok, trace has run_start/run_end · `stop` → run exit 3 "stopped by kill switch", `resume` → ok · live `run --once --sources-only` → 387 items from 20 sources, 0 failed · no httpx outside `tools/`, no SQL outside `store/`, no key literals, `.env`/`.claude/` not tracked. DoD warnings: S03 fixture has 30 items (DoD says ~40); S03 demo table not exercised from the CLI.
+- **Open issues:** verify passes but reviews say `changes` → dev not mergeable into `main` until F01/F02 pass. Default `python` is 3.14 (ensurepip fails) → use 3.12. T05/T07 must start after F01/F02; S04 owner needs to agree on `cli.py`, `post_json`, `summarize.run(ctx)`.
+  - T00 done: `0763f4b` on `task/post-s03-non-s04/T00` (agent contracts + `DigestSettings`), scope check OK (5 files), implementer's `RC all` → format/lint/typecheck/test PASS, 253 passed. Review of T00 running.
+  - Wave 1 dispatched from the T00 branch: T01 runner + status + seam (Opus), T02 digest (Sonnet), T03 notify (Sonnet), T06 scheduler (Opus). T05 egress waits for F01 (`tools/http.py`).
+  - F01 (`b633607`+`72d5504`): re-review **approve**. F02 (`aa29f26`+`999dace`): re-review changes(0/1) (embed model download unreachable) → fixed in follow-up, plus cp1252 console crash found by my live run (`UnicodeEncodeError: 'charmap' codec can't encode character '→'`).
+  - Trial merge `origin/dev + F01 + F02` (scratch worktree): `ruff format --check` → 62 files already formatted · `ruff check` → All checks passed! · `mypy src` → no issues in 35 files · `pytest -q` → **317 passed** · live `run --once` with `PYTHONIOENCODING=cp1252` → exit 0, "Run … finished: ok", top 10 printed (all from Hacker News today).
+  - Wave-1 reviews: T02 changes(0/1) link bypass (bare domains/emails/ZWSP) → fix running; T03 changes(0/2) (overflow ignored daily cap; crash → double toast) → fixed `1e54deb`, 293 passed; T06 changes(0/2) (cross-process resume hang; locked DB → run every 30 s) → fixed `2005802`, 288 passed. T01 runner still running.
+  - Wave 1 implemented: T01 `f5372f1` (298 passed, review running), T02 `8ba6931` (fix done, 294 passed), T03 `1e54deb`, T06 `2005802`. Every branch only touched its own owns.
+  - Trial merge of everything (`origin/dev` + F01 + F02 + T00 + T01 + T02 + T03 + T06, scratch worktree, no conflicts): `ruff format --check` → 81 files already formatted · `ruff check` → All checks passed! · `mypy src` → no issues in 46 files · `pytest -q` → **493 passed in 6.89s**.
+  - **Integration (user approved "merge into local dev + push"):** worktree `.claude/worktrees/dev-integration`, local branch `dev` from `origin/dev` 9b51a1a. Merged `--no-ff` with checks after each: F01 → F02 → T00 (`5be4f36`, 352 passed) → T02 (388) → T03 (423) → T06 (`1566da0`, **453 passed**, ruff/mypy clean). (The node RC script printed SKIP here because it doesn't see a bash-PATH venv; checks were re-run directly with `.venv/Scripts/python.exe`.)
+  - **Push refused:** `origin/dev` moved to `52e1089` = **S04 landed** (teammate; enrich/summarize/glossary/tools/llm.py + edits to `cli.py`, `tools/http.py`, `repo.py`, `config.py`, `models.py`). Trial merge → conflicts in `cli.py` and `tools/http.py`. Merge aborted, nothing forced. M01 (Opus) is resolving the merge on `task/integrate/M01`. T05 stopped (its base changed; no commits) → re-dispatch after M01.
+  - T01 fixes done (`a057a23`, 312 passed); re-review running. S04's real API is `Summarizer(...).run(story_ids, ambiguous=...)`, not `summarize.run(stories, ctx)` → T14 glue needed in the seam.
+  - T01 re-review approve → merged (`1c836de`, 507 passed). M01 (`04aa449`) resolved the S04 conflicts: `get()`/`post()` share one request path (F01 private-host hook + kill switch + tracing now also cover S04's POST; POST never follows redirects; no body/headers traced); cli keeps F02 fixes + S04 summaries. M01 review: resolution correct; 1 major left in S04's `cli.run_once` (summarize not isolated) → handled by T07/T14 (runner isolates every step).
+  - Merged M01 into dev → `741a754`: `ruff format --check` → 109 files already formatted · `ruff check` → All checks passed! · `mypy src` → no issues in 65 files · `pytest -q` → **597 passed, 1 skipped** · `run --once --dry-run` (cp1252, no keys) → "finished: ok (dry run)".
+  - **Pushed** `origin/dev` 52e1089 → 741a754 (fast-forward; no `.claude/`, `.env`, venv or key-like strings).
+  - Wave 2 dispatched from 741a754: T07 CLI (`run --once` via runner, `serve` + lock, `watch`, `stories`) Opus · T14 S04 Summarizer glue in runner/seam Opus · T05 re-scoped (S04 already has a POST allowlist; add https/default-port, egress module, POST retries ≤ 1) Sonnet.
+  - Wave 2 (local dev only, NOT pushed): T05-r2 egress `a11377b` (approve) · T14 S04 glue `eb05dac`+`9c3cfd5`+`b8d06c9` (approve; keeps KILLED when finish_run fails) · T07 CLI `de4e848`..`5417dfa` (3 review rounds: `run` flags without `--once` started a real serve; `run --once` beside serve broke status.json; non-ASCII paths printed as `?`). Local dev `416b4e9`: ruff/mypy clean, **675 passed**; smoke: dry-run ok, sources-only ok, `stop` → exit 3 "stopped by kill switch", `resume` ok.
+  - **13:02 UTC — origin/dev moved again to `ef1ceb9`** (teammates, contains our pushed 741a754): their own S05 T05/T14/T07/T04 Trap Pack, S06 app API, S07 web UI, S08 keyring/PyInstaller/docs (512 files). Our local T05/T07/T14 duplicate their S05 work → trial merge conflicts in 9 files (`runner.py`, `summarize_seam.py`, `cli.py`, `egress.py`, `http.py` + tests). Nothing pushed; waiting for the user's decision.
+  - User chose "port fixes only". P01 (Opus) was dispatched on `task/port-fixes/P01` from `origin/dev` ef1ceb9 with 8 bugs to check, then **stopped by the user** while running baseline checks: no commits, worktree clean. Nothing pushed.
+- **Next:** waiting for the user — resume P01, or stop here. Our wave-2 branches (T05-r2, T07, T14) and local `dev` 416b4e9 stay as reference only.
+
+### 2026-11-30 13:08 UTC — "Merge the latest S07 into dev"
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** no merge needed on GitHub: latest S07 = `origin/s06-ui` `1abbd2b`, already an ancestor of `origin/dev` `ef1ceb9`. Of the 497 files S07 touched, only 4 differ on dev (`cli.py`, `pyproject.toml` — additive S08 changes: `keys` command, `build` extra; `docs/sessions/README.md`, `progress.md`); `ui/` identical. Local `dev` (416b4e9, our duplicate wave 2) does **not** contain S07 (24 behind / 13 ahead) and was left unchanged.
+- **Files changed:** `progress.md`
+- **Tests run (origin/dev ef1ceb9, Python 3.12, `.[dev]`):** `ruff format --check` → 146 files already formatted · `ruff check` → All checks passed! · `mypy src` → **1 error** `ui/shell.py:44` cannot find `webview` (no `[ui]` extra, no mypy override) · `pytest -q` → 802 passed, 2 skipped. UI (`ui/web` typecheck/build/Playwright) not run.
+- **Open issues:** the mypy error above fails on a plain `.[dev]` install.
+- **Next:** user decides whether to point local `dev` at `origin/dev` (keeping a backup branch) and whether to fix the mypy override.
+  - **User approved the sync (13:10 UTC):** old local `dev` renamed to `backup/dev-wave2` (416b4e9, not deleted, not pushed); new local `dev` = `origin/dev` `ef1ceb9`, tracking it; S07 is an ancestor. Re-run in `.claude/worktrees/dev-integration`: format 146 files ok · ruff ok · `mypy src` same 1 `webview` error · `pytest -q` 802 passed, 2 skipped. Worktree clean. Still open: mypy override.
+
+### 2026-11-30 13:11 UTC — "One dev branch, merge all S01–S08"
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** checked every local and remote branch against `dev` = `origin/dev` `ef1ceb9`: S01 `914bf66`, S02 `850b46e`, S03 `9b51a1a`, S04 `52e1089`, S05 `4088b5f`, S06 `0efb1ab`, S07 `1abbd2b`, S08 `cb1625a` are all ancestors → nothing to merge. Only unmerged: our duplicate wave 2 (`backup/dev-wave2`, T05-r2, T07, T14), not merged (user chose "port fixes only"; 9-file conflict). No branch or worktree deleted.
+- **Files changed:** `progress.md`
+- **Tests run:** none new (same commit as the 13:10 run: 802 passed, 2 skipped, 1 mypy error).
+- **Open issues:** `main` is 53 commits behind `dev` (docs only). S08 tray/toasts/autostart not written; official Trap Pack inputs, real `serve` trace, live Gemini smoke, demo video, submission still open. 32 merged local branches, 7 extra remote branches, 21 extra worktrees remain.
+- **Next:** user decides on cleanup and on merging `dev` into `main`.
+  - **Cleanup (user approved):** removed 13 worktrees and 30 local branches already merged into `dev` (`git worktree remove` + `git branch -d`, no force, 0 failures). Kept: `main`, `dev`, `backup/dev-wave2`, unmerged T05-r2 / T07 / T14 (+ their 3 worktrees), this session's branch, `s08-desktop` with worktree `s05-completion-3c4a3e` (another session; holds local `.claude/` plans and the latest exe build in `dist/`), 2 scratchpad worktrees. No remote branch touched.
+
+### 2026-11-30 13:17 UTC — "Hold the merge, try running the app from dev"
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** installed `.[dev,ui,windows]` in `.claude/worktrees/dev-integration` (dev `ef1ceb9`); ran one real cycle on the default data dir; opened the UI window (left open).
+- **Files changed:** `progress.md`; new untracked real trace `traces/run-20261130T131403Z.jsonl` in the dev worktree.
+- **Tests run:** `agentware run --once` → exit 0, ~51 s, 410 items from 20 sources (0 failed), 142 new stories, 0 summarized / 142 pending ("no API key set"), digest written, 3 toasts sent, 0 error events in the trace. `python -m agentware.ui --large` → window "Agentware" open and responding; UI backend read-only calls ok (142 stories, 6 per page, 20 sources, 1 run). Window content NOT visually checked.
+- **Open issues:** (1) `agentware ui --large` fails: "unrecognized arguments" (argparse REMAINDER); workaround `python -m agentware.ui --large`. (2) After `run --once`, status stays `idle` with no `serve` running, so `status` shows the agent as idle and the UI does not offer "Start agent" (`ui/bridge.py` `AGENT_OFF`, `app/monitor.py` no pid check). (3) README does not mention `agentware ui`. (4) No keys in Credential Manager or env.
+- **Next:** user looks at the window; decides on fixing (1)–(3); merge into `main` still waiting.
+
+### 2026-11-30 — "How to add each provider's API key"
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** explained `agentware keys set|test|status|clear` for gemini, groq, keenable, github, hf (read from `dev` code, `.env.example`, README). No key entered or read.
+- **Files changed:** `progress.md`
+- **Tests run:** `agentware keys --help` / `set --help` / `test --help` → ok. No key stored or tested.
+- **Open issues:** same as above.
+- **Next:** user stores keys, then `agentware run --once`.
+
+### 2026-11-30 13:36 UTC — "Run the app again" (after the user stored keys)
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** kill switch was active ("stopped from the app", 13:19:32 UTC); cleared with `agentware resume` after the user approved. Keys in Credential Manager: gemini, keenable, hf. UI window already open and responding, left as is.
+- **Files changed:** `progress.md`; new untracked traces in the dev worktree.
+- **Tests run:** `keys test` → gemini **invalid key** (HTTP 403), keenable ok, hf ok. `run --once` → exit 0, 396 items from 20 sources (0 failed), 2 new / 126 updated stories, **0 summarized**, 144 pending (40 "API key rejected").
+- **Open issues:** Gemini key rejected; no Groq key. Keys were pasted in chat → revoke/rotate them. UI bugs from the 13:17 entry still open.
+- **Next:** user stores a working Gemini (or Groq) key, then re-run.
+
+### 2026-11-30 13:43 UTC — "Add all the keys and run the app again"
+- **Models/agents:** Sonnet 5.5 (main session)
+- **Done:** keys are entered by the user only (not by the agent); stored: gemini, keenable, hf (groq, github missing, both optional). Ran one cycle with summaries; UI window still open and responding.
+- **Files changed:** `progress.md`; new untracked trace `traces/run-20261130T134117Z.jsonl` (dev worktree).
+- **Tests run:** `keys test` → gemini ok, keenable ok, hf ok. `run --once` → exit 0, 398 items from 20 sources (0 failed), **40 summaries done**, 104 pending ("waiting for the next run"), Gemini 9/900 today, 10 new glossary terms, 0 error events, 0 key-shaped strings in traces.
+- **Open issues:** keys pasted in chat should be rotated; UI bugs from the 13:17 entry; 104 stories still pending (40 per run); `main` still behind `dev`.
+- **Next:** user checks the window; decides on merging `dev` into `main`.
+- **Previous next:** user OK → merge F01+F02 into `dev` → T05 egress on new dev; merge T00/T02/T03/T06/T01 after approve → wave 2 (T07 CLI, T04 Trap Pack).
+
+### 2026-11-30 — Check commits and pick non-S04 work
+- **Models/agents:** Opus (main session)
+- **Done:** after `git fetch`: `main` = `5e6b3b7` (docs only). A teammate pushed `origin/s01-foundations` (`914bf66`), `origin/s02-collectors` (`850b46e`), `origin/s03-pipeline` = `origin/dev` (`9b51a1a`, 223 tests per its progress.md). None of it is merged into `main`, and none of it went through `/verify` + `/review-branch`. Work that doesn't need S04: verify + review of S01–S03; S05 T05 (HTTP method allowlist), T03 (notify), T04 (Trap Pack harness); S06 Part A (Figma) + T03 (topics); S08 T05 (docs).
+- **Files changed:** `progress.md` (this worktree, based on `main`; the entry needs to move onto `dev`)
+- **Tests run:** `git fetch`, `git log --all`, `git branch -a`, `git worktree list`. Tests on `dev` not run by me.
+- **Open issues:** `dev`'s progress.md still says S01/S02 "not pushed" and S03 "not committed", but all three are pushed.
+- **Next:** user picks the non-S04 work.
+
+
 ### 2026-11-30 13:40 UTC — Merge every unmerged branch into `dev`
 - **Models/agents:** Opus 5.5 (main session)
 - **Done:** local `dev` from `origin/dev` (741a754). `s06-ui` fast-forwarded (it already contains `s05-agent-loop` = `claude/s05-completion-3c4a3e` @ 4088b5f, S06, S07); then `origin/s08-desktop` merged (`a6bc0a6`). Conflicts: `pyproject.toml` (kept both `ui` and `build` extras), `cli.py` (kept both `ui` and `keys` commands), `docs/sessions/README.md` and this file (kept the newest rows of both sides and every log entry).

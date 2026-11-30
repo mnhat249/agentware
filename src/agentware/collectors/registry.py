@@ -113,7 +113,7 @@ def parse_sources(data: Mapping[str, Any]) -> list[SourceConfig]:
             options=options,
         )
 
-    for kind in ("github_search", "hf_papers", "hf_models", "hackernews"):
+    for kind in ("arxiv", "github_search", "hf_papers", "hf_models", "hackernews"):
         section = data.get(kind)
         if isinstance(section, Mapping):
             out.append(make(kind, kind, kind, section))
@@ -450,6 +450,7 @@ def _call(http: HttpClient, method: str, source_id: str) -> None:
 
 
 def default_collectors() -> dict[str, Collector]:
+    from agentware.collectors.arxiv import ArxivCollector
     from agentware.collectors.bluesky import BlueskyCollector
     from agentware.collectors.github import GitHubReleasesCollector, GitHubSearchCollector
     from agentware.collectors.hackernews import HackerNewsCollector
@@ -457,6 +458,7 @@ def default_collectors() -> dict[str, Collector]:
     from agentware.collectors.rss import RssCollector
 
     collectors: list[Collector] = [
+        ArxivCollector(),
         GitHubSearchCollector(),
         GitHubReleasesCollector(),
         HFPapersCollector(),

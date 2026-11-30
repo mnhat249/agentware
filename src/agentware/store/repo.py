@@ -662,6 +662,28 @@ def source_kinds(conn: sqlite3.Connection) -> dict[str, str]:
     return {r["id"]: r["kind"] for r in conn.execute("SELECT id, kind FROM sources")}
 
 
+def stories_with_source_kind(
+    conn: sqlite3.Connection, story_ids: list[int], *, kind: str
+) -> list[int]:
+    """Those of ``story_ids`` with an item from a source of ``kind``, best-ranked first."""
+    if not story_ids:
+        return []
+    rows = conn.execute(
+        f"""
+        SELECT s.id FROM stories s
+        WHERE s.id IN ({",".join("?" * len(story_ids))}) AND EXISTS (
+            SELECT 1 FROM story_items si
+            JOIN raw_items r ON r.id = si.raw_item_id
+            JOIN sources src ON src.id = r.source_id
+            WHERE si.story_id = s.id AND src.kind = ?
+        )
+        ORDER BY s.score DESC, s.last_seen_at DESC, s.id DESC
+        """,
+        (*story_ids, kind),
+    )
+    return [int(r[0]) for r in rows]
+
+
 def ranking_rows(conn: sqlite3.Connection, *, since: datetime) -> list[RankingRow]:
     """Every item of every story seen since ``since``."""
     rows = conn.execute(

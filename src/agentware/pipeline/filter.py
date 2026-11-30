@@ -30,7 +30,11 @@ TEXT_PREFIX = 300
 
 # Kinds whose every item is about AI (no allowlist check). RSS feeds are AI-only unless the
 # user added them (ids "rss:custom:...").
-AI_ONLY_KINDS = frozenset({"hf_papers", "hf_models", "github_search", "github_releases"})
+AI_ONLY_KINDS = frozenset({"arxiv", "hf_papers", "hf_models", "github_search", "github_releases"})
+
+# Research papers are not ads or job posts: titles like "sponsored search auctions" or
+# "bias in hiring" are topics, so the junk word rules do not apply to them.
+NO_JUNK_KINDS = frozenset({"arxiv"})
 
 
 class Relevance(StrEnum):
@@ -171,7 +175,7 @@ class JunkFilter:
         Junk rules still apply, but it skips the allowlist and the popularity gate: it is
         one more source for a known story, which is what "seen in N sources" counts."""
         text = f"{item.title}\n{item.text[:TEXT_PREFIX]}"
-        rule = self.junk(text)
+        rule = None if kind in NO_JUNK_KINDS else self.junk(text)
         if rule is not None:
             return FilterResult(Verdict.DROP, rule.reason, rule=rule.pattern.pattern)
         if corroborates:

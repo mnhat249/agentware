@@ -475,3 +475,52 @@ def test_kill_during_later_steps(where: str) -> None:
         assert outcome.digest_path is None and rec.notified == []
     status = read_status(paths.data_dir() / "status.json")
     assert status is not None and status.state == "killed"
+
+
+def test_arxiv_papers_below_the_top_get_their_own_section() -> None:
+    recorder = Recorder()
+    settings = Settings()
+    settings.digest.top_n = 2
+    settings.digest.arxiv_papers = 1
+    configs = [
+        SourceConfig(id="blog:a", kind="fake", name="Blog A"),
+        SourceConfig(id="blog:b", kind="fake", name="Blog B"),
+        SourceConfig(id="arxiv", kind="arxiv", name="arXiv"),
+    ]
+
+    class Papers(FakeCollector):
+        def fetch(self, ctx: CollectContext) -> list[RawItem]:
+            return [
+                RawItem(
+                    source_id="arxiv",
+                    external_id=f"2611.0000{i}",
+                    url=f"https://arxiv.org/abs/2611.0000{i}",
+                    entity_key=f"arxiv:2611.0000{i}",
+                    title=title,
+                    text="A research result.",
+                    fetched_at=ctx.now,
+                    published_at=ctx.now - timedelta(days=3),
+                )
+                for i, title in enumerate(
+                    ["Sparse attention for long documents", "Robot grasping from video"]
+                )
+            ]
+
+    def registry(conn: sqlite3.Connection) -> Registry:
+        collectors = {"fake": FakeCollector(), "arxiv": Papers("arxiv")}
+        return Registry(conn, configs, collectors)
+
+    deps = make_deps(
+        recorder,
+        FakeCollector(),
+        registry_factory=registry,
+        settings_loader=lambda: (settings, []),
+    )
+    run_once(trigger="test", deps=deps)
+    [built] = recorder.digest_inputs
+    assert len(built.stories) == 2
+    assert all(s.sources[0].name != "arXiv" for s in built.stories)
+    [paper] = built.papers
+    assert paper.sources[0].url.startswith("https://arxiv.org/abs/")
+    [notified] = recorder.notified
+    assert paper.story_id not in {s.story_id for s in notified}

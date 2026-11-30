@@ -16,6 +16,14 @@ interval_min = 60
 max_age_days = 7      # older entries are ignored on ingest (feeds keep months of history)
 stale_after_days = 30 # a feed whose newest entry is older than this is flagged "stale"
 
+# Newest papers straight from arXiv (one API request per fetch; arXiv allows 1 per 3 s).
+# Categories: https://arxiv.org/category_taxonomy . max_results is capped at 200.
+[arxiv]
+name = "arXiv: new AI papers"
+interval_min = 360 # arXiv announces once per weekday
+categories = ["cs.AI", "cs.CL", "cs.CV", "cs.LG"]
+max_results = 100
+
 [github_search]
 name = "GitHub: new AI repos"
 interval_min = 60

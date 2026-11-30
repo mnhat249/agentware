@@ -6,6 +6,9 @@
     score    = quality * boost / (age_hours + 2) ** 1.5
     label    = hot: top 5 % of the last 7 days · notable: top 20 % · else none
 
+Stories known only from arXiv are not labelled and are not counted for those shares:
+a hundred papers a fetch would otherwise multiply the Hot news (and the toasts).
+
 ``age_hours`` counts from the newest mention of the story (its latest published item), so a
 week-old repo that is on Hacker News today counts as fresh news. The model's importance is
 only 30 % of quality, so a story cannot push itself to the top by claiming to be important.
@@ -26,6 +29,7 @@ from agentware.store import repo
 from agentware.store.repo import RankingRow
 
 WINDOW = timedelta(days=7)
+PAPER_KIND = "arxiv"
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -55,6 +59,7 @@ class Ranked:
     n_sources: int
     age_hours: float
     label: StoryLabel
+    paper_only: bool = False
 
 
 def _percentiles(rows: list[RankingRow]) -> dict[str, list[float]]:
@@ -112,20 +117,26 @@ def compute(rows: list[RankingRow], *, now: datetime, weights: RankSettings) -> 
         scored.append((story_id, s, s_flat, hot, n_sources, age_hours))
 
     scored.sort(key=lambda t: (-t[1], t[0]))
-    n = len(scored)
+    papers = {
+        story_id
+        for story_id, items in by_story.items()
+        if all(row.kind == PAPER_KIND for row in items)
+    }
+    n = len(scored) - len(papers)
     n_hot = math.ceil(n * weights.hot_top_fraction) if n else 0
     n_notable = math.ceil(n * weights.notable_top_fraction) if n else 0
     out: list[Ranked] = []
-    for position, (sid, s, s_flat, hot, n_src, age) in enumerate(scored):
-        if s <= 0:
-            label = StoryLabel.NONE
-        elif position < n_hot:
-            label = StoryLabel.HOT
-        elif position < n_notable:
-            label = StoryLabel.NOTABLE
-        else:
-            label = StoryLabel.NONE
-        out.append(Ranked(sid, s, s_flat, hot, n_src, age, label))
+    position = 0  # among the stories that can be labelled
+    for sid, s, s_flat, hot, n_src, age in scored:
+        paper_only = sid in papers
+        label = StoryLabel.NONE
+        if not paper_only:
+            if s > 0 and position < n_hot:
+                label = StoryLabel.HOT
+            elif s > 0 and position < n_notable:
+                label = StoryLabel.NOTABLE
+            position += 1
+        out.append(Ranked(sid, s, s_flat, hot, n_src, age, label, paper_only))
     return out
 
 

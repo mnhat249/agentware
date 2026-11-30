@@ -19,7 +19,7 @@ Agentware runs on a schedule (`agentware serve`) or once on demand (`agentware r
 
 Every run writes one JSONL trace file with what was fetched, merged, dropped, called and decided (see [Traces](#where-things-live)).
 
-**Sources it reads** (all public, listed in [`src/agentware/collectors/feeds.toml`](src/agentware/collectors/feeds.toml)): GitHub search for new AI repositories, GitHub releases of five AI projects, Hugging Face Daily Papers and trending models, Hacker News, seven RSS feeds (OpenAI, Google DeepMind, Google AI, Google Research, Hugging Face blog, Mistral, AINews), and four Bluesky accounts. You can add your own RSS feeds in `%LOCALAPPDATA%\Agentware\feeds.toml` (see the comments at the top of `feeds.toml`).
+**Sources it reads** (all public, listed in [`src/agentware/collectors/feeds.toml`](src/agentware/collectors/feeds.toml)): the newest arXiv papers in `cs.AI`, `cs.CL`, `cs.CV` and `cs.LG` (official API, one request per fetch, up to 100 papers; change `categories` and `max_results` under `[arxiv]`). Papers get their own "New arXiv papers" section in the digest (`[digest] arxiv_papers = 15` in `settings.toml`) and 20 of the 40 summaries of a run are kept for them (`[summarize] arxiv_reserved`), GitHub search for new AI repositories, GitHub releases of five AI projects, Hugging Face Daily Papers and trending models, Hacker News, seven RSS feeds (OpenAI, Google DeepMind, Google AI, Google Research, Hugging Face blog, Mistral, AINews), and four Bluesky accounts. You can add your own RSS feeds in `%LOCALAPPDATA%\Agentware\feeds.toml` (see the comments at the top of `feeds.toml`).
 
 Design notes: [AGENT.md](AGENT.md) (architecture, models, tools) and [SAFETY.md](SAFETY.md) (guardrails, kill switch, monitoring, audit trail).
 
@@ -239,7 +239,8 @@ Last full run on this branch: 752 passed, 2 skipped. **Mock mode exists only in 
 - **Prompt injection is mitigated, not solved.** Links never come from the model, the model has no tools, output is validated, and egress is blocked in code. An injection **paraphrased in new words** is not caught by the obedience check; the damage stays limited to summary text. See [SAFETY.md](SAFETY.md).
 - **Star-farmed GitHub repositories can slip through** the low-popularity filter, which looks at counts, not authenticity.
 - **English only.** The digest is English and the prompt asks for English and output in a non-Latin script is rejected (the story stays `pending` with its original title). The check is a script check, not a language detector; no other language is supported.
-- **arXiv is not a direct source**; papers arrive through Hugging Face Daily Papers and other feeds.
+- **Papers are not labelled or notified.** A story known only from arXiv gets no HOT / NOTABLE label and no toast, and its abstract (not the web page) is what gets summarized.
+- **arXiv is a slice, not the whole day.** Each fetch reads the newest 100 submissions across the four categories (arXiv publishes far more). The junk word rules are not applied to papers. Thank you to arXiv for use of its open access interoperability; this project is not endorsed by arXiv.
 - **Windows only**, one user, one machine. `serve` is a console process; it is not installed as a Windows service and does not autostart.
 - **Setup time not independently timed.** The quick start was run step by step on the author's machine, not on a clean second account.
 - The exe is unsigned (SmartScreen warning).
