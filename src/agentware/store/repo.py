@@ -171,11 +171,13 @@ def record_source_result(
     error: str | None = None,
     paused_until: datetime | None = None,
     note: str | None = None,
+    keep_note: bool = False,
 ) -> SourceStatus:
     """Record one fetch outcome. The circuit-breaker policy (when to pause) is the caller's.
 
     On success, ``note`` (e.g. "moved to <url>" or "stale") is kept in ``last_error`` so
-    status can show it; a success without a note clears it.
+    status can show it; a success without a note clears it, unless ``keep_note`` is set
+    (a 304 carries no new information, so the previous note stays).
     """
     if get_source_status(conn, source_id) is None:
         raise KeyError(f"unknown source: {source_id}")
@@ -184,10 +186,11 @@ def record_source_result(
             conn.execute(
                 """
                 UPDATE sources SET state = 'ok', fail_count = 0, paused_until = NULL,
-                    last_ok_at = ?, last_error = ?, last_item_count = ?
+                    last_ok_at = ?, last_item_count = ?,
+                    last_error = CASE WHEN ? THEN last_error ELSE ? END
                 WHERE id = ?
                 """,
-                (_ts(at), note, item_count, source_id),
+                (_ts(at), item_count, int(keep_note and note is None), note, source_id),
             )
         else:
             state = SourceState.PAUSED if paused_until is not None else SourceState.ERROR
@@ -229,8 +232,12 @@ def upsert_raw_item(conn: sqlite3.Connection, item: RawItem) -> int:
                 title = excluded.title,
                 text = excluded.text,
                 author = excluded.author,
-                published_at = excluded.published_at,
-                date_is_estimated = excluded.date_is_estimated,
+                published_at = CASE
+                    WHEN excluded.date_is_estimated = 1 AND raw_items.published_at IS NOT NULL
+                    THEN raw_items.published_at ELSE excluded.published_at END,
+                date_is_estimated = CASE
+                    WHEN excluded.date_is_estimated = 1 AND raw_items.published_at IS NOT NULL
+                    THEN raw_items.date_is_estimated ELSE excluded.date_is_estimated END,
                 metric_name = excluded.metric_name,
                 metric_value = excluded.metric_value,
                 source_tags = excluded.source_tags,
@@ -910,6 +917,11 @@ def get_http_cache(conn: sqlite3.Connection, url: str) -> HttpCacheEntry | None:
         last_modified=row["last_modified"],
         fetched_at=_req_dt(row["fetched_at"]),
     )
+
+
+def delete_http_cache(conn: sqlite3.Connection, url: str) -> None:
+    with transaction(conn):
+        conn.execute("DELETE FROM http_cache WHERE url = ?", (url,))
 
 
 def put_http_cache(conn: sqlite3.Connection, entry: HttpCacheEntry) -> None:

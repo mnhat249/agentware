@@ -26,8 +26,10 @@ class HttpSettings(_Section):
     timeout_s: float = Field(default=20.0, gt=0, le=120)
     retries: int = Field(default=3, ge=0, le=10)
     backoff_base_s: float = Field(default=1.0, ge=0, le=30)
-    max_retry_after_s: float = Field(default=120.0, ge=0, le=3600)
+    max_retry_after_s: float = Field(default=30.0, ge=0, le=3600)
     max_body_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    # Off by default: loopback / private / link-local targets are refused (SSRF guard).
+    allow_private_hosts: bool = False
 
 
 class NotifySettings(_Section):
@@ -93,18 +95,16 @@ def load_settings(path: Path | None = None) -> tuple[Settings, list[str]]:
         # utf-8-sig: Notepad and PowerShell 5 save UTF-8 with a BOM.
         data = tomllib.loads(target.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        return Settings(), [
-            f"settings.toml at {target} is unreadable ({type(exc).__name__}: {exc}); using defaults"
-        ]
+        # OSError text embeds the absolute path (and the OS user name): keep the type only.
+        detail = type(exc).__name__ if isinstance(exc, OSError) else f"{type(exc).__name__}: {exc}"
+        return Settings(), [f"settings.toml is unreadable ({detail}); using defaults"]
     try:
         return Settings.model_validate(data), []
     except ValidationError as exc:
         problems = "; ".join(
             f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()
         )
-        return Settings(), [
-            f"settings.toml at {target} has invalid values ({problems}); using defaults"
-        ]
+        return Settings(), [f"settings.toml has invalid values ({problems}); using defaults"]
 
 
 def save_settings(settings: Settings, path: Path | None = None) -> Path:

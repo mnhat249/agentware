@@ -39,14 +39,21 @@ class BlueskyCollector:
             },
         )
         if isinstance(response, NotModified):
+            ctx.unchanged = True
             return []
         try:
             feed = response.json()["feed"]
         except (ValueError, KeyError, TypeError) as exc:
             raise CollectorError("Bluesky returned unexpected JSON") from exc
         items: list[RawItem] = []
+        if not isinstance(feed, list):
+            raise CollectorError("Bluesky returned unexpected JSON")
         for entry in feed:
-            item = self._to_item(ctx, handle, entry)
+            try:
+                item = self._to_item(ctx, handle, entry)
+            except Exception as exc:  # one malformed post never fails the source
+                ctx.skip("malformed feed entry", error=f"{type(exc).__name__}: {exc}")
+                continue
             if item is not None:
                 items.append(item)
         return items

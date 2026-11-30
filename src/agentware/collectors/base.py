@@ -31,6 +31,7 @@ class HttpClient(Protocol):
         params: Mapping[str, str | int] | None = None,
         headers: Mapping[str, str] | None = None,
         step: str = "collect",
+        retry_on_429: bool = True,
     ) -> HttpResponse | NotModified: ...
 
 
@@ -62,6 +63,7 @@ class CollectContext:
     since: datetime | None = None  # last successful fetch of this source
     secrets: Mapping[str, str] = field(default_factory=dict)  # e.g. GITHUB_TOKEN
     notes: list[str] = field(default_factory=list)  # shown in status, e.g. "stale"
+    unchanged: bool = False  # the source answered 304: keep its previous note
     _skips: dict[str, int] = field(default_factory=dict)
 
     def note(self, message: str) -> None:
@@ -108,13 +110,14 @@ class Collector(Protocol):
 _TAG = re.compile(r"<[^>]+>")
 _BLOCK = re.compile(r"(?is)<(script|style)\b.*?</\1>")
 _SPACE = re.compile(r"\s+")
+MAX_CLEAN_INPUT = 20_000  # bounds the regex work (unclosed <script> blocks)
 
 
 def clean_text(value: str | None, *, limit: int = 2000) -> str:
     """Strip HTML tags, scripts and entities; collapse whitespace."""
     if not value:
         return ""
-    text = _BLOCK.sub(" ", value)
+    text = _BLOCK.sub(" ", value[:MAX_CLEAN_INPUT])
     text = _TAG.sub(" ", text)
     text = html.unescape(text)
     return _SPACE.sub(" ", text).strip()[:limit]

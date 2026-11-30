@@ -44,8 +44,12 @@ class HackerNewsCollector:
                 hits = response.json()["hits"]
             except (ValueError, KeyError, TypeError) as exc:
                 raise CollectorError("Hacker News search returned unexpected JSON") from exc
-            for hit in hits:
-                item = self._to_item(ctx, hit)
+            for hit in hits if isinstance(hits, list) else []:
+                try:
+                    item = self._to_item(ctx, hit)
+                except Exception as exc:  # one malformed hit never fails the source
+                    ctx.skip("malformed hit", error=f"{type(exc).__name__}: {exc}")
+                    continue
                 if item is not None and item.external_id not in items:
                     items[item.external_id] = item
         return list(items.values())

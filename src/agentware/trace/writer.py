@@ -43,6 +43,13 @@ _SECRET_VALUE = re.compile(
     r"|Bearer\s+[0-9A-Za-z._\-]{8,})"
 )
 
+# Query parameters that carry credentials (``?api_key=...``): value redacted in traced URLs.
+_SECRET_QUERY = re.compile(
+    r"([?&](?:key|api[_-]?key|token|access[_-]?token|secret|client[_-]?secret|password|sig"
+    r"|signature)=)[^&#\s]*",
+    re.IGNORECASE,
+)
+
 _EVENT_NAMES = {e.value for e in TraceEventType}
 
 
@@ -65,6 +72,7 @@ def _clean(value: Any, *, name: str = "") -> Any:
         value = str(value)
     if isinstance(value, str):
         value = _SECRET_VALUE.sub(REDACTED, value)
+        value = _SECRET_QUERY.sub(lambda m: m.group(1) + REDACTED, value)
         if len(value) > MAX_STRING:
             return f"{value[:MAX_STRING]}…[+{len(value) - MAX_STRING} chars]"
         return value
