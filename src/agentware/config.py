@@ -72,6 +72,11 @@ class GlossarySettings(_Section):
     max_new_terms_per_run: int = Field(default=10, ge=0, le=100)
 
 
+class DigestSettings(_Section):
+    top_n: int = Field(default=20, ge=1, le=100)
+    group_by_field: bool = False
+
+
 class Settings(_Section):
     interval_min: int = Field(default=60, ge=5, le=1440)
     retention_days: int = Field(default=30, ge=1, le=3650)
@@ -82,6 +87,7 @@ class Settings(_Section):
     enrich: EnrichSettings = Field(default_factory=EnrichSettings)
     summarize: SummarizeSettings = Field(default_factory=SummarizeSettings)
     glossary: GlossarySettings = Field(default_factory=GlossarySettings)
+    digest: DigestSettings = Field(default_factory=DigestSettings)
 
 
 def load_settings(path: Path | None = None) -> tuple[Settings, list[str]]:
