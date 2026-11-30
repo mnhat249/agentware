@@ -42,7 +42,7 @@ Usefulness and the demo: the window is how you read the digest every day.
 | T03 | 🟡 basic | Story detail: tags, summary / source text, source links via `open_link`, save, mark unread; glossary popover not yet |
 | T04 | ✅ built | Run monitor: state tag, Stop run / Resume (kill switch), step progress bar, counters, per-source table, live log; polls every second |
 | T05 | 🟡 4 of 5 built | Navigation menu (SDS MenuButton). Glossary: search + field filter, term detail with its stories, Review tab (approve / reject). Sources: on/off (SDS Switch), health, add / remove your own feeds. Runs: history table (audit trail). Settings: schedule on/off + interval, retention, notification limits and quiet hours, your topics, AI key status (never values), usage today. **Onboarding not built** (the Feed banners cover first run / no key). |
-| T06 | ⏳ | Screenshot tests; manual check done in the browser with `?fake` (light + dark, kill switch) |
+| T06 | ✅ built | `ui/web/tests/screens.spec.ts` (Playwright, the Edge that ships with Windows — no browser download): 7 screens × light/dark = 14 tests against the built app with the fake bridge, 400×680. Each checks its key content, one interaction (Saved filter, Stop/Resume, search + approve, bad feed URL refused, invalid interval refused) and no page/console errors, and writes a screenshot to `docs/ui/screens/`. Run: `cd ui/web && npm run build && npm run test:screens`. |
 
 ## Tasks (draft — finalised when the Figma screens are signed off)
 
@@ -58,7 +58,7 @@ Usefulness and the demo: the window is how you read the digest every day.
 
 ## Definition of done (final list written in S06)
 - [ ] Every screen and state from the design implemented, light and dark.
-- [ ] Screenshots of every screen committed to `docs/ui/screens/`.
+- [x] Screenshots of every screen committed to `docs/ui/screens/` (compact, light + dark; large size not captured yet).
 - [ ] `RC all` passes; UI tests pass.
 - [ ] 🧑 You compared the app with the Figma file and approved.
 

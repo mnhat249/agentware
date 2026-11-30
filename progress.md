@@ -33,6 +33,13 @@
 - **Next:** ...
 -->
 
+### 2026-11-30 11:45 UTC — Push + S07 T06 screen tests
+- **Models/agents:** Opus 5.5 (main session)
+- **Done:** pushed `39f67e5` (your OK). Added Playwright screen tests (`ui/web/tests/screens.spec.ts`, `playwright.config.ts`) using the installed Microsoft Edge: Feed, Story detail, Run monitor (+ stopped), Glossary (+ review), Sources, Runs, Settings in light and dark at 400×680, each with content checks, one interaction and a no-errors check; 18 screenshots in `docs/ui/screens/`. Fixed a favicon 404 the tests caught (`<link rel="icon" href="data:,">`).
+- **Tests run:** `npx playwright test` → 14 passed (13.0 s); `npm run build` → OK.
+- **Open:** Onboarding; Code Connect; large-window screenshots; glossary popover; real-window check with your data.
+- **Next:** your review of the screenshots; then the open items.
+
 ### 2026-11-30 11:20 UTC — Push + S07 T05 screens
 - **Models/agents:** Opus 5.5 (main session)
 - **Done:** pushed `s06-ui` to origin (your OK). Bridge: custom topics (list / add / remove), remove your own feed (built-in sources refused), topics in the filter options. Web: navigation menu, Glossary (search, field, term detail, Review tab), Sources (switches, add / remove feed), Runs (history), Settings (schedule, retention, notifications, topics, key status, usage), topic filter on the Feed. All from SDS components.
