@@ -19,7 +19,7 @@
 | README / AGENT.md / SAFETY.md | ✅ written in S08 part 1 | README quick start, AGENT.md, SAFETY.md, `.env.example` (on `dev`) |
 | S07 UI build (pywebview + SDS React) | ✅ built, waiting for your review | `agentware ui`; 9 screens incl. Onboarding, compact + large, light + dark; Playwright + axe 20/20; Code Connect blocked by the Figma plan (map in `docs/ui/DESIGN.md`) |
 | S08 part 1: keyring keys (`agentware keys`), PyInstaller exe + smoke, README / AGENT.md / SAFETY.md / `.env.example` | ✅ merged into `dev` | tray / toast buttons / autostart (S08 T01–T02) wait for the S06 toolkit; README setup not timed on a clean account (🧑) |
-| DEPTH-PLAN Track 1 "Paper & ideas" (tasks 1-5) | ✅ code done, committed locally, not pushed | on top of `583b261` (`depth/track1`); pytest 877, Playwright 22/22; no live API/LLM call, `.bib` not compiled |
+| DEPTH-PLAN Track 1 "Paper & ideas" (tasks 1-5) | ✅ code done, pushed to `depth/track1` | `d23c858`, not merged into `dev`/`main`; pytest 877, Playwright 22/22; no live API/LLM call, `.bib` not compiled |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
 
@@ -34,6 +34,14 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 15:48 UTC — Push Track 1
+- **Models/agents:** Sonnet 5.5 (direct)
+- **Done:** pushed `d23c858` to `origin/depth/track1` (fast-forward from `583b261`); remote head checked. This progress note follows as a docs-only commit.
+- **Files changed:** `progress.md`
+- **Tests run:** none new (see the entry below); read-only trial merge with `origin/dev` (`080e43e`) → one conflict, in `progress.md` only.
+- **Open issues:** not merged into `dev`/`main`; no PR.
+- **Next:** 🧑 decide on merging into `dev` before the 18:00 UTC freeze.
 
 ### 2026-11-30 — Verify and commit Track 1, task 5
 - **Models/agents:** Sonnet 5.5 (direct, no subagents)
