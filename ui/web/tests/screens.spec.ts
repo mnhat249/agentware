@@ -6,7 +6,8 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SHOTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs/ui/screens");
+const SHOTS = process.env.AGENTWARE_SCREENSHOTS
+  ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs/ui/screens");
 // Words from the old, engineer-facing UI that must not appear on reader screens.
 const DEV_WORDS = /\b(pipeline|serve|run_id|probation|rss:custom|Step \d of 4|pending|trace file|Run monitor|items)\b/i;
 
@@ -44,6 +45,9 @@ test("setup: welcome to first briefing", async ({ page }) => {
   await expect(page.getByRole("row", { name: "Language models" })).toBeVisible();
   await shot(page, "setup-topics");
   await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "Personalize your briefing" })).toBeVisible();
+  await shot(page, "setup-profile");
+  await page.getByRole("button", { name: "Skip personalization" }).click();
   await expect(page.getByText("Summaries are on")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "Let it work in the background" })).toBeVisible();

@@ -10,6 +10,7 @@ ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, "src")
 
 datas = collect_data_files("agentware", includes=["**/*.sql", "**/*.toml", "**/*.txt"])
+datas += collect_data_files("agentware.ui", includes=["static/**/*"])
 for pkg in ("trafilatura", "justext", "tzdata", "certifi", "courlan", "htmldate", "dateparser"):
     if importlib.util.find_spec(pkg) is not None:
         datas += collect_data_files(pkg)

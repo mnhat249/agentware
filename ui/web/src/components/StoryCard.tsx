@@ -2,6 +2,10 @@
 // Save. No labels like "Hot", no "Summary pending" line, no source ids.
 import { IconBookmark } from "icons";
 import { IconButton, TextSmall, TextStrong } from "primitives";
+import { useState } from "react";
+import { QueueEditor } from "./QueueEditor";
+import { StoryActions } from "./StoryActions";
+import { WhyLine } from "./WhyLine";
 import { age, sourcesLabel } from "../copy";
 import type { ReaderCard } from "../types";
 
@@ -11,13 +15,16 @@ export function StoryCard({
   selected = false,
   onOpen,
   onToggleSaved,
+  onFeedback,
 }: {
   card: ReaderCard;
   top?: boolean;
   selected?: boolean;
   onOpen: (id: number) => void;
   onToggleSaved: (id: number) => void;
+  onFeedback?: () => void;
 }) {
+  const [editing, setEditing] = useState(false);
   const summary = card.summary_status === "done" && card.intro ? card.intro : null;
   const meta = [card.topic, sourcesLabel(card.n_sources), age(card.age_hours)].filter(Boolean).join(" · ");
   return (
@@ -38,14 +45,20 @@ export function StoryCard({
           {meta}
           {card.read ? " · read" : ""}
         </TextSmall>
+        {card.important && <TextSmall><strong>Important</strong> · {card.important}</TextSmall>}
+        {card.why && <WhyLine storyId={card.id} value={card.why} />}
+        {card.profile_id !== undefined && <StoryActions key={card.profile_id} storyId={card.id}
+          profile={card.profile_id} vote={card.feedback} onChange={onFeedback} />}
+        {editing && <QueueEditor story={card.id} onDone={() => { setEditing(false); onToggleSaved(card.id); }}
+          onCancel={() => setEditing(false)} />}
       </div>
       <IconButton
         variant="subtle"
         size="small"
-        aria-label={card.saved ? "Remove from Saved" : "Save this story"}
+        aria-label={card.saved ? "Edit saved story" : "Save this story"}
         aria-pressed={card.saved}
         className={card.saved ? "is-saved" : undefined}
-        onPress={() => onToggleSaved(card.id)}
+        onPress={() => setEditing((open) => !open)}
       >
         <IconBookmark />
       </IconButton>

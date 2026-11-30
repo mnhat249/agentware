@@ -19,6 +19,7 @@
 | README / AGENT.md / SAFETY.md | ✅ written in S08 part 1 | README quick start, AGENT.md, SAFETY.md, `.env.example` (on `dev`) |
 | S07 UI build (pywebview + SDS React) | ✅ built, waiting for your review | `agentware ui`; 9 screens incl. Onboarding, compact + large, light + dark; Playwright + axe 20/20; Code Connect blocked by the Figma plan (map in `docs/ui/DESIGN.md`) |
 | S08 part 1: keyring keys (`agentware keys`), PyInstaller exe + smoke, README / AGENT.md / SAFETY.md / `.env.example` | ✅ merged into `dev` | tray / toast buttons / autostart (S08 T01–T02) wait for the S06 toolkit; README setup not timed on a clean account (🧑) |
+| Depth Plan Track 2 — Reader & memory | ✅ implemented on local `track/reader` | Feedback, profiles, importance, queue, review, ideas and conference deadlines |
 | Demo video ≤ 3 min | ⏳ not started | |
 | Submission form | ⏳ not started | |
 
@@ -33,6 +34,14 @@
 - **Open issues:** ...
 - **Next:** ...
 -->
+
+### 2026-11-30 — Implement all seven Track 2 reader tasks
+- **Models/agents:** Codex, direct implementation.
+- **Done:** Used Wave 0 commit `9117933`. Implemented profile-scoped feedback, local TF-IDF ranking, arXiv seeds and rating sessions, importance and catch-up, a three-bucket reading queue, takeaways and spaced review, weekly reflections, linked ideas with repeatable Obsidian export, and the CCFDDL calendar with iCalendar export.
+- **Files changed:** Python app, store, reader bridge and export modules. React reader screens, built assets and tests. Windows packaging, README and safety documentation.
+- **Tests run:** Ruff lint and format, mypy, and web typecheck passed. Pytest: 843 passed, 2 skipped. Playwright: 22 passed with axe checks. A hidden WebView2 window used the real Python bridge to vote, save a story, build a briefing and export an idea. The Windows executable passed the offline CLI smoke suite. Five local training runs on 400 synthetic documents took 0.57–0.72 seconds each.
+- **Open issues:** The branches have overlapping migration numbers. Coordinate numbering before combining Track 1 and Track 2. The interactive OS picker was not part of the automated WebView2 test.
+- **Next:** Integrate the local branch when approved.
 
 ### 2026-11-30 — DEPTH-PLAN Wave 0: shared seams (done by Track 1)
 - **Models/agents:** Sonnet (direct)

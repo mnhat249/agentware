@@ -47,14 +47,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     width, height = LARGE if args.large else COMPACT
-    webview.create_window(
+    bridge = ReaderBridge()
+    window = webview.create_window(
         "Agentware",
         url=str(index),
-        js_api=ReaderBridge(),
+        js_api=bridge,
         width=width,
         height=height,
         min_size=MIN_SIZE,
         on_top=args.pin,
     )
+    if window is None:
+        return 2
+
+    def choose_export(kind: str) -> Path | None:
+        dialog = getattr(webview, "FileDialog", None)
+        if kind == "vault":
+            folder_mode = dialog.FOLDER if dialog is not None else webview.FOLDER_DIALOG
+            result = window.create_file_dialog(folder_mode)
+        else:
+            save_mode = dialog.SAVE if dialog is not None else webview.SAVE_DIALOG
+            result = window.create_file_dialog(
+                save_mode,
+                save_filename="agentware-deadlines.ics",
+                file_types=("iCalendar (*.ics)",),
+            )
+        if isinstance(result, str):
+            return Path(result)
+        return Path(result[0]) if result else None
+
+    bridge._pick_export = choose_export
     webview.start(http_server=True, debug=args.debug, private_mode=True)
     return 0

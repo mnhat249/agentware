@@ -10,7 +10,8 @@ What this file does **not** claim: it is not an OS sandbox. The guardrails live 
 
 - `src/agentware/safety/egress.py`, function `denial_reason(method, url)`, constant `POST_ALLOWED_HOSTS`.
 - GET: any `http` or `https` URL (sources are public feeds and pages). Other schemes (`file:`, `ftp:`, ...) are refused by `HttpGateway._check_request` as `BlockedUrlError` (not traced as `egress_blocked`).
-- POST: only `https`, default port, no user info in the URL, and only to exactly `generativelanguage.googleapis.com` (Gemini), `api.groq.com` (Groq), `api.keenable.ai` (Keenable) and `api.semanticscholar.org` (paper metadata and recommendations). Paper metadata from `api.openalex.org`, Hugging Face, arXiv and the deadline list on raw GitHub is read with GET only, so it needs no allowlist entry.
+- POST: only `https`, default port, no user info in the URL, and only to exactly `generativelanguage.googleapis.com` (Gemini), `api.groq.com` (Groq), `api.keenable.ai` (Keenable) and `api.semanticscholar.org` (paper metadata and recommendations). OpenAlex, Hugging Face, arXiv and the CCFDDL calendar use GET.
+- The conference reader requests only `https://ccfddl.com/conference/deadlines/deadlines_en.ics`. The gateway makes at most one request in 24 hours, with no redirects or retry, using the same kill switch, response cap and tracing as other fetches. Profile descriptions, feedback, seed IDs, notes and takeaways stay local. The desktop file picker supplies the destinations for the reader's explicit exports.
 - Every other method (PUT, DELETE, PATCH, ...) is refused everywhere.
 - The allowlist is a frozen constant, not a setting: a config file or an injected instruction cannot widen it.
 - Enforcement point: `src/agentware/tools/http.py`, `HttpGateway._guard`, on the single request path. A refused request raises `GuardrailViolation` and is traced as an `error` event with `decision: "egress_blocked"`, the method and the host. It is never retried.

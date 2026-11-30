@@ -17,9 +17,10 @@ import {
 } from "primitives";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { ProfileEditor } from "../components/Profiles";
 import type { SetupState } from "../types";
 
-type Step = "welcome" | "topics" | "summaries" | "background";
+type Step = "welcome" | "topics" | "profile" | "summaries" | "background";
 
 export function Setup({ onDone }: { onDone: (started: boolean) => void }) {
   const [step, setStep] = useState<Step>("welcome");
@@ -91,7 +92,6 @@ export function Setup({ onDone }: { onDone: (started: boolean) => void }) {
     return (
       <div className="setup">
         {back("welcome")}
-        <TextSmall className="muted">Step 1 of 3</TextSmall>
         <TextHeading elementType="h1">What do you want to follow?</TextHeading>
         <Text>All topics are on. Turn off the ones you don't care about. You can change this later.</Text>
         <TagToggleGroup
@@ -114,18 +114,27 @@ export function Setup({ onDone }: { onDone: (started: boolean) => void }) {
           </TextSmall>
         )}
         <div className="setup-actions">
-          <Button onPress={() => setStep("summaries")}>Next</Button>
+          <Button onPress={() => setStep("profile")}>Next</Button>
         </div>
       </div>
     );
+  }
+
+  if (step === "profile") {
+    return <div className="setup">
+      {back("topics")}
+      <TextHeading elementType="h1">Personalize your briefing</TextHeading>
+      <Text>Choose a name and describe the research you want to follow. You can rate stories after your first briefing.</Text>
+      <ProfileEditor onSaved={() => setStep("summaries")} onCancel={() => setStep("topics")} />
+      <Button variant="subtle" onPress={() => setStep("summaries")}>Skip personalization</Button>
+    </div>;
   }
 
   if (step === "summaries") {
     const enabled = state?.summaries === "on";
     return (
       <div className="setup">
-        {back("topics")}
-        <TextSmall className="muted">Step 2 of 3</TextSmall>
+        {back("profile")}
         <TextHeading elementType="h1">Short summaries</TextHeading>
         <Notification variant="message" icon={enabled ? <IconCheck size="20" /> : undefined}>
           <TextStrong>{enabled ? "Summaries are on" : "Summaries are off"}</TextStrong>
@@ -145,7 +154,6 @@ export function Setup({ onDone }: { onDone: (started: boolean) => void }) {
   return (
     <div className="setup">
       {back("summaries")}
-      <TextSmall className="muted">Step 3 of 3</TextSmall>
       <TextHeading elementType="h1">Let it work in the background</TextHeading>
       <div className="settings-list">
         <SwitchField

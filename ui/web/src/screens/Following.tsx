@@ -50,7 +50,10 @@ export function Following({ termId }: { termId?: number }) {
   useEffect(() => {
     void loadTopics();
     void loadSources();
-    if (termId !== undefined) void api().then((a) => a.term(termId).then(setFocus));
+    if (termId !== undefined) void api().then(async (a) => {
+      setFocus(await a.term(termId));
+      await a.record_term_open(termId);
+    });
   }, [termId]);
 
   useEffect(() => {
@@ -194,7 +197,11 @@ export function Following({ termId }: { termId?: number }) {
           {terms.length === 0 && <TextSmall className="muted">No terms match.</TextSmall>}
           <div className="story-list">
             {terms.slice(0, 60).map((t) => (
-              <button key={t.id} className="term-row" onClick={async () => setFocus(await (await api()).term(t.id))}>
+              <button key={t.id} className="term-row" onClick={async () => {
+                const a = await api();
+                setFocus(await a.term(t.id));
+                await a.record_term_open(t.id);
+              }}>
                 <TextSmallStrong elementType="p">
                   {t.term}
                   {t.expansion ? ` — ${t.expansion}` : ""}

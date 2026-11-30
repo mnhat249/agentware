@@ -20,7 +20,10 @@ export function TermPopover({
   return (
     <DialogTrigger
       onOpenChange={(open) => {
-        if (open && !term) void api().then((a) => a.term(termId).then(setTerm));
+        if (open) void api().then(async (a) => {
+          if (!term) setTerm(await a.term(termId));
+          await a.record_term_open(termId);
+        });
       }}
     >
       <Button className="term-link" aria-label={`${text}: what this means`}>

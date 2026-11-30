@@ -237,6 +237,8 @@ class HttpGateway:
         headers: Mapping[str, str] | None = None,
         step: str = "collect",
         retry_on_429: bool = True,
+        retry: bool = True,
+        follow_redirects: bool = True,
     ) -> HttpResponse | NotModified:
         """GET ``url``. Returns the response, or :class:`NotModified` for a 304.
 
@@ -259,6 +261,8 @@ class HttpGateway:
             headers=headers,
             conditional=conditional,
             retry_on_429=retry_on_429,
+            retry=retry,
+            follow_redirects=follow_redirects,
             started=started,
         )
 
@@ -316,6 +320,7 @@ class HttpGateway:
         json_body: Any = None,
         raw_429: bool = False,
         retry_on_429: bool = True,
+        retry: bool = True,
         body_limit: int = ERROR_BODY_SNIPPET,
         timeout_s: float | None = None,
         follow_redirects: bool = True,
@@ -332,8 +337,9 @@ class HttpGateway:
 
         attempts = 0
         outcome = _Attempt()
+        retries = self._retries if retry else 0
         try:
-            for attempt in range(self._retries + 1):
+            for attempt in range(retries + 1):
                 self._killswitch.check()
                 attempts = attempt + 1
                 outcome = self._attempt(
@@ -349,7 +355,7 @@ class HttpGateway:
                 )
                 if outcome.result is not None or not outcome.retry:
                     break
-                if attempt == self._retries:
+                if attempt == retries:
                     break
                 delay = self._delay(attempt, outcome.retry_after_s)
                 self._sleep(max(delay, _min_retry_interval(full_url)))

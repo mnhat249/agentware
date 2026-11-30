@@ -7,6 +7,8 @@ import { PaperCard } from "../components/PaperCard";
 import { StoryActions } from "../components/StoryActions";
 import { WhyLine } from "../components/WhyLine";
 import { TermPopover } from "../components/TermPopover";
+import { QueueEditor } from "../components/QueueEditor";
+import { Takeaways } from "../components/Takeaways";
 import { age, sourcesLabel, topicName } from "../copy";
 import type { StoryDetail } from "../types";
 
@@ -30,25 +32,46 @@ export function Story({
   showBack = true,
   onBack,
   onMoreAboutTerm,
+  onIdeas,
+  onReaderChange,
+  profileRevision,
 }: {
   id: number;
   backLabel: string;
   showBack?: boolean;
   onBack: () => void;
   onMoreAboutTerm: (termId: number) => void;
+  onIdeas: (storyId: number) => void;
+  onReaderChange: () => void;
+  profileRevision: number;
 }) {
   const [d, setD] = useState<StoryDetail | null>(null);
   const [summaries, setSummaries] = useState<"on" | "off">("on");
   const [error, setError] = useState<string | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
+    let live = true;
     setD(null);
+    setMissing(false);
+    setQueueOpen(false);
     void api().then(async (a) => {
-      setD(await a.open_story(id));
-      setSummaries(await a.summaries());
-    });
+      const story = await a.open_story(id);
+      if (!live) return;
+      setD(story);
+      setMissing(story === null);
+      const value = await a.summaries();
+      if (live) setSummaries(value);
+    }).catch(() => { if (live) setMissing(true); });
+    return () => { live = false; };
   }, [id]);
 
+  if (missing) return <div className="stack">
+    <TextSmall>This story is no longer available.</TextSmall>
+    <Button variant="subtle" size="small" onPress={onBack}>Back</Button>
+  </div>;
   if (!d) return <TextSmall className="muted">Loading the story…</TextSmall>;
   const { card } = d;
   const done = card.summary_status === "done";
@@ -58,11 +81,6 @@ export function Story({
     const res = await (await api()).open_link(id, url);
     setError(res.ok ? null : "Couldn't open the link.");
   };
-  const toggleSaved = async () => {
-    const saved = await (await api()).toggle_saved(id);
-    setD({ ...d, card: { ...card, saved } });
-  };
-
   return (
     <article className="detail">
       {showBack && (
@@ -116,7 +134,7 @@ export function Story({
       </section>
 
       <PaperCard storyId={card.id} />
-      <WhyLine storyId={card.id} />
+      <WhyLine key={profileRevision} storyId={card.id} revision={revision} />
 
       <div className="detail-actions">
         {d.links[0] && (
@@ -125,12 +143,22 @@ export function Story({
             <IconExternalLink />
           </Button>
         )}
-        <Button variant="neutral" size="small" aria-pressed={card.saved} onPress={() => void toggleSaved()}>
+        <Button variant="neutral" size="small" aria-pressed={card.saved} onPress={() => setQueueOpen((v) => !v)}>
           <IconBookmark />
           {card.saved ? "Saved" : "Save"}
         </Button>
-        <StoryActions storyId={card.id} />
+        <StoryActions key={card.id + ":" + profileRevision} storyId={card.id} onChange={() => {
+          setRevision((value) => value + 1);
+          onReaderChange();
+        }} />
+        <Button size="small" variant="subtle" onPress={() => onIdeas(card.id)}>Add to idea</Button>
       </div>
+      {queueOpen && <QueueEditor story={card.id} onCancel={() => setQueueOpen(false)}
+        onDone={(item) => {
+          setD({ ...d, card: { ...card, saved: !!item } });
+          setQueueOpen(false);
+          onReaderChange();
+        }} />}
 
       <section className="story-list">
         <TextSmallStrong elementType="h2" className="section-label">
@@ -144,6 +172,7 @@ export function Story({
         ))}
         {error && <TextSmall className="danger">{error}</TextSmall>}
       </section>
+      <Takeaways key={card.id} story={card.id} suggestion={d.whats_new || d.what_for || card.intro} />
     </article>
   );
 }

@@ -1,6 +1,6 @@
 // Sample data for `npm run dev` in a browser and for screenshot tests. The titles are real
 // stories from a run on 2026-11-30 (docs/ui/FIGMA_PLAN.md); counts are illustrative.
-import { learnFake } from "./fake/learn";
+import { bindReaderFake, fakePreferences, learnFake } from "./fake/learn";
 import { paperFake } from "./fake/paper";
 import type {
   Api,
@@ -124,6 +124,7 @@ const stories: StoryCard[] = [
 ];
 
 let filter: StoryFilter = { read: "all", source: null, topic: null, field: null };
+bindReaderFake(stories);
 let killed = false;
 let tick = 0;
 
@@ -245,7 +246,8 @@ export const fakeApi: Api = {
   async toggle_saved(id) {
     const c = stories.find((s) => s.id === id);
     if (!c) return false;
-    c.saved = !c.saved;
+    if (c.saved) await learnFake.remove_queue_item(id);
+    else await learnFake.set_queue_item(id, "week", "");
     return c.saved;
   },
   async open_link() {
@@ -424,14 +426,19 @@ export const fakeApi: Api = {
       ],
     };
   },
-  async briefing(topic) {
+  async briefing(topic, profile) {
     const pick = stories.filter((s) =>
       topic ? s.fields.includes(topic) : !s.fields.length || s.fields.some((f) => !topicsOff.has(f)),
     );
     const top = pick.filter((s) => s.age_hours < 24).slice(0, 3);
     const rest = pick.filter((s) => !top.includes(s));
-    const card = (s: StoryCard) => ({ ...s, topic: s.fields[0] ? TOPIC_NAMES[s.fields[0]] ?? s.fields[0] : null });
-    return { status: readerStatus(), summaries: "on", top: top.map(card), stories: rest.map(card), topic_names: TOPIC_NAMES };
+    const card = (s: StoryCard) => {
+      const pref = fakePreferences(s.id, profile);
+      return { ...s, topic: s.fields[0] ? TOPIC_NAMES[s.fields[0]] ?? s.fields[0] : null,
+        profile_id: pref.profile_id, feedback: pref.vote, why: pref.why };
+    };
+    return { status: readerStatus(), summaries: "on", top: top.map(card), stories: rest.map(card),
+      topic_names: TOPIC_NAMES, profile_id: fakePreferences(0, profile).profile_id, important: [], catch_up: null };
   },
   async saved() {
     return stories.filter((s) => s.saved).map((s) => ({ ...s, topic: s.fields[0] ? TOPIC_NAMES[s.fields[0]] ?? null : null }));

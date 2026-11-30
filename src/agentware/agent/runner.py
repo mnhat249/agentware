@@ -42,7 +42,10 @@ from agentware.collectors.registry import (
 )
 from agentware.config import Settings, load_settings
 from agentware.keys import load_keys
+from agentware.learn import deadlines, queue, review
+from agentware.learn.state import trim_history
 from agentware.models import RunStatus, Story, SummaryStatus
+from agentware.notify.policy import maybe_review_reminder
 from agentware.pipeline import PipelineResult
 from agentware.pipeline.embed import Embedder, load_embedder
 from agentware.pipeline.rank import Ranked, rank_stories
@@ -131,6 +134,7 @@ class RunnerDeps:
     fallback_traces_dir: Callable[[], Path] = paths.fallback_traces_dir
     backups_dir: Callable[[], Path] = paths.backups_dir
     watcher_poll_s: float = 0.5
+    refresh_reader_calendar: bool = False
 
 
 @dataclass
@@ -252,6 +256,8 @@ class _Run:
         return outcome
 
     def maintenance(self, now: datetime) -> None:
+        queue.purge(self.conn, now)
+        trim_history(self.conn, now)
         pipeline.maintenance(
             self.conn,
             trace=self.trace,
@@ -294,6 +300,10 @@ class _Run:
             trace=self.trace,
         )
         self.counts["notified"] = result.sent
+        if repo.get_setting(self.conn, review.REMINDER) == "1" and review.has_due(self.conn, now):
+            self.killswitch.check()
+            if maybe_review_reminder(self.conn, self.settings.notify, now, sender, self.trace):
+                self.counts["notified"] += 1
 
     def build_digest_input(
         self, ranked: list[Ranked], summary: SummaryOutcome | None, now: datetime
@@ -546,6 +556,8 @@ def _cycle(run: _Run, gateway: HttpGateway, *, only: set[str] | None, sources_on
 
     run.killswitch.check()
     run.isolated("maintenance", lambda: run.maintenance(now))
+    if run.deps.refresh_reader_calendar and only is None:
+        run.isolated("deadlines", lambda: deadlines.refresh(run.conn, gateway, now))
 
     run.killswitch.check()
     inp = run.isolated("digest", lambda: run.build_digest_input(processed.ranked, run.summary, now))

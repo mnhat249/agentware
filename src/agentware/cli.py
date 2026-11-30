@@ -219,6 +219,7 @@ def runner_deps(**overrides: Any) -> runner.RunnerDeps:
         "notifier": maybe_send,
         "toast_sender": make_sender(),
         "registry_factory": _registry,
+        "refresh_reader_calendar": True,
         "secrets": _secrets,
     }
     values.update(overrides)

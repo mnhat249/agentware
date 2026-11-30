@@ -16,19 +16,21 @@ import re
 import sys
 from collections.abc import Callable
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
 from agentware import paths
 from agentware.agent.contracts import status_file
 from agentware.agent.status import read_status
-from agentware.app import monitor, sources_api
+from agentware.app import feedback, monitor, profiles, sources_api
 from agentware.app.serialize import jsonable
 from agentware.app.service import AI_KEYS, StoryCard, StoryFilter
 from agentware.app.sources_api import SourceError
 from agentware.models import Field
+from agentware.pipeline import importance, personal
 from agentware.store import repo
+from agentware.timeutil import to_iso
 from agentware.topics import list_topics
 from agentware.ui.bridge import AGENT_OFF, JsonDict
 from agentware.ui.process import process_alive
@@ -232,7 +234,7 @@ class ReaderBridge(PaperBridgeMixin, LearnBridgeMixin):
 
     # --- briefing (UC-R2) ------------------------------------------------------------
 
-    def briefing(self, topic: str | None = None) -> JsonDict:
+    def briefing(self, topic: str | None = None, requested_profile: int | None = None) -> JsonDict:
         """Top stories of the last 24 h, then every other story of the last 7 days, best
         first. ``topic`` is a built-in topic id or one of the reader's own topics; without
         it, stories whose topics are all turned off are left out."""
@@ -243,15 +245,80 @@ class ReaderBridge(PaperBridgeMixin, LearnBridgeMixin):
         if topic is None:
             off = self._topics_off()
             cards = [c for c in cards if not c.fields or not set(c.fields) <= off]
+        with closing(self._connect()) as conn:
+            pid = profiles.profile_id(conn)
+            if (
+                requested_profile is not None
+                and conn.execute(
+                    "SELECT 1 FROM profiles WHERE id=?",
+                    (requested_profile,),
+                ).fetchone()
+            ):
+                pid = requested_profile
+            ids = [c.id for c in cards]
+            estimates = personal.relevance(conn, pid, ids)
+            votes = feedback.votes(conn, pid)
+            now = self._service._clock()
+            important = importance.important(conn, now)
+            priority = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT id FROM stories WHERE last_seen_at>=? ORDER BY score DESC, id",
+                    (to_iso(now - timedelta(days=7)),),
+                )
+                if row[0] in important
+            ]
+            selected = importance.daily_slots(conn, now, priority)
+            recovery = importance.catch_up(conn, now)
+            catch_stories = []
+            if recovery is not None:
+                catch_ids = recovery["ids"]
+                assert isinstance(catch_ids, list)
+                included = personal.order(catch_ids, estimates, recovery["scores"])
+                included.sort(key=lambda sid: sid not in important)
+                for sid in included:
+                    row = conn.execute(
+                        "SELECT coalesce(nullif(m.title_en, ''), s.title) FROM stories s "
+                        "LEFT JOIN summaries m ON m.story_id=s.id WHERE s.id=?",
+                        (sid,),
+                    ).fetchone()
+                    if row:
+                        catch_stories.append(
+                            {"id": sid, "title": row[0], "important": sid in important}
+                        )
+
+        by_id = {c.id: c for c in cards}
+        scores = {c.id: c.score for c in cards}
+        cards = [by_id[sid] for sid in personal.order(ids, estimates, scores)]
+
+        def view(card: StoryCard) -> JsonDict:
+            rg = estimates.get(card.id)
+            signal = important.get(card.id)
+            why = (rg.why if rg else None) or (f"Trending: {signal}" if signal else None)
+            return {
+                **self._card(card),
+                "feedback": votes.get(card.id),
+                "profile_id": pid,
+                "why": why,
+                "important": signal,
+            }
+
         top = [c for c in cards if c.age_hours < TOP_WINDOW_HOURS][:TOP_STORIES]
         top_ids = {c.id for c in top}
         rest = [c for c in cards if c.id not in top_ids]
         return {
             "status": self.status(),
             "summaries": self.summaries(),
-            "top": [self._card(c) for c in top],
-            "stories": [self._card(c) for c in rest],
+            "top": [view(c) for c in top],
+            "stories": [view(c) for c in rest],
             "topic_names": {f.value: n for f, n in TOPIC_NAMES.items()},
+            "profile_id": pid,
+            "important": [{"id": c.id, "title": c.title} for c in cards if c.id in selected],
+            "catch_up": (
+                {"since": recovery["since"], "cursor": recovery["cursor"], "stories": catch_stories}
+                if recovery
+                else None
+            ),
         }
 
     @staticmethod

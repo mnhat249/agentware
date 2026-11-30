@@ -69,6 +69,9 @@ agentware ui                     # add --large for the wide window
 The window is the normal way to use Agentware. On first open it asks which topics you follow and how often to check, then builds your first briefing: stories appear as soon as they are merged and ranked, and summaries fill in after that. You do not start anything else, the window starts the background agent (`agentware serve`) itself and the agent keeps checking after you close the window.
 
 - **Today** (top stories, then by day), **Saved**, **Following** (topics, sources, your own feeds, AI terms), **Settings**.
+- In **Settings → Reading and review**, add an interest profile or seed it with arXiv IDs already known to the local collector. Use Like and Dislike to refine that profile. Today shows the evidence behind recommendations, a separate Important list and a Catch up view after time away.
+- Save stories to **Now**, **This week** or **Someday** with an optional reason. Story takeaways and glossary terms you open are available in **Review**, alongside a weekly reflection. The reminder defaults to off.
+- **More** in the compact window opens **Review**, **Ideas** and **Deadlines**. Export linked ideas to an Obsidian folder or selected conference dates to an iCalendar file using the desktop file picker.
 - **Activity** (tap the status line under the app name): what the agent is doing in plain words, history, **Stop the agent** (the kill switch; also stops the background agent from checking) and **Open the log folder** (the audit trail).
 - No key is typed into the app. It reads the one from step 5, or from `.env` (see below), and shows only whether summaries are on.
 
