@@ -13,6 +13,7 @@ import ipaddress
 import json
 import random
 import socket
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -186,6 +187,8 @@ class HttpGateway:
         # (mock) transport there is no real network, so resolution is off unless asked for.
         self._resolve_hosts = (transport is None) if resolve_hosts is None else resolve_hosts
         self._pending: dict[str, list[tuple[str, HttpResponse]]] = {}
+        self._dns_cache: dict[str, list[str]] = {}
+        self._dns_timeout_s = timeout_s
         self._client = httpx.Client(
             timeout=httpx.Timeout(timeout_s),
             follow_redirects=True,
@@ -218,8 +221,12 @@ class HttpGateway:
         params: Mapping[str, str | int] | None = None,
         headers: Mapping[str, str] | None = None,
         step: str = "collect",
+        retry_on_429: bool = True,
     ) -> HttpResponse | NotModified:
         """GET ``url``. Returns the response, or :class:`NotModified` for a 304.
+
+        ``retry_on_429=False`` raises :class:`RateLimitedError` at once, so a collector with
+        its own rate-limit handling (GitHub search) is not delayed by the gateway.
 
         Raises :class:`KillSwitchTriggered` or a subclass of :class:`HttpError`.
         """
@@ -243,7 +250,7 @@ class HttpGateway:
             for attempt in range(self._retries + 1):
                 self._killswitch.check()
                 attempts = attempt + 1
-                outcome = self._attempt(full_url, request_headers)
+                outcome = self._attempt(full_url, request_headers, retry_on_429)
                 if outcome.result is not None or not outcome.retry:
                     break
                 if attempt == self._retries:
@@ -308,7 +315,7 @@ class HttpGateway:
 
     # --- internals ------------------------------------------------------------------
 
-    def _attempt(self, url: str, headers: Mapping[str, str]) -> _Attempt:
+    def _attempt(self, url: str, headers: Mapping[str, str], retry_on_429: bool = True) -> _Attempt:
         if self._closed:
             self._killswitch.check()
             return _Attempt(error=NetworkError("HTTP client is closed", url=url))
@@ -321,11 +328,13 @@ class HttpGateway:
                 if 200 <= status < 300:
                     return _Attempt(result=self._read(url, resp, redirects), status=status)
                 body = _read_limited(resp, ERROR_BODY_SNIPPET)
-                return self._classify_status(url, status, resp.headers, body, redirects)
+                return self._classify_status(
+                    url, status, resp.headers, body, redirects, retry_on_429
+                )
         except KillSwitchTriggered:
             raise
-        except HttpError as exc:  # raised by the request hook (blocked scheme / host)
-            return _Attempt(error=exc)
+        except HttpError as exc:  # raised by the request hook (blocked scheme / host / DNS)
+            return _Attempt(error=exc, retry=isinstance(exc, NetworkError))
         except httpx.InvalidURL as exc:
             return _Attempt(error=InvalidUrlError(f"Invalid URL: {exc}", url=url))
         except httpx.TooManyRedirects:
@@ -355,7 +364,12 @@ class HttpGateway:
             raise BlockedUrlError("Blocked URL without host", url=str(url))
         for address in self._addresses(host):
             if _is_private(address):
-                raise BlockedUrlError(f"Blocked private or local address: {host}", url=str(url))
+                raise BlockedUrlError(
+                    f"Blocked private or local address: {host} "
+                    "(set http.allow_private_hosts = true in settings.toml to allow, "
+                    "e.g. VPNs with fake-IP 198.18.0.0/15)",
+                    url=str(url),
+                )
 
     def _addresses(self, host: str) -> list[str]:
         name = host.lower().rstrip(".")
@@ -368,11 +382,32 @@ class HttpGateway:
             pass
         if not self._resolve_hosts:
             return []
-        try:
-            infos = socket.getaddrinfo(host, None)
-        except OSError:
-            return []  # unresolvable: the request itself fails with a network error
-        return [str(info[4][0]) for info in infos]
+        cached = self._dns_cache.get(host)
+        if cached is not None:
+            return cached
+        addresses = self._resolve(host)
+        self._dns_cache[host] = addresses
+        return addresses
+
+    def _resolve(self, host: str) -> list[str]:
+        """``getaddrinfo`` bounded by ``timeout_s``: a stuck resolver never hangs a run."""
+        result: list[list[str]] = []
+
+        def lookup() -> None:
+            try:
+                result.append([str(i[4][0]) for i in socket.getaddrinfo(host, None)])
+            except Exception:
+                result.append([])  # unresolvable: the request itself fails with a network error
+
+        worker = threading.Thread(target=lookup, name="agentware-dns", daemon=True)
+        worker.start()
+        worker.join(self._dns_timeout_s)
+        if not result:
+            raise NetworkError(
+                f"DNS lookup for {host} timed out after {self._dns_timeout_s:g} s",
+                url=host,
+            )
+        return result[0]
 
     def _raise_if_killed(self) -> None:
         if self._killswitch.is_stopped():
@@ -385,6 +420,7 @@ class HttpGateway:
         headers: httpx.Headers,
         body: str,
         redirects: list[Redirect],
+        retry_on_429: bool = True,
     ) -> _Attempt:
         lowered_headers = {k.lower(): v for k, v in headers.items()}
         if status == 429:
@@ -404,7 +440,7 @@ class HttpGateway:
             )
             return _Attempt(
                 error=RateLimitedError(url=url, retry_at=retry_at, headers=lowered_headers),
-                retry=True,
+                retry=retry_on_429,
                 retry_after_s=retry_after,
                 status=status,
                 redirects=redirects,

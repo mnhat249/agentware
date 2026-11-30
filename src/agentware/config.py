@@ -28,6 +28,8 @@ class HttpSettings(_Section):
     backoff_base_s: float = Field(default=1.0, ge=0, le=30)
     max_retry_after_s: float = Field(default=30.0, ge=0, le=3600)
     max_body_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    # Off by default: loopback / private / link-local targets are refused (SSRF guard).
+    allow_private_hosts: bool = False
 
 
 class NotifySettings(_Section):

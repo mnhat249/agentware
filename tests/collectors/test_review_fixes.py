@@ -195,3 +195,19 @@ def test_rss_bad_entry_skipped(harness: Harness, monkeypatch: pytest.MonkeyPatch
     )
     assert [i.title for i in items] == ["Fine"]
     assert harness.skips("malformed entry")
+
+
+def test_github_search_asks_gateway_not_to_retry_429() -> None:
+    from agentware.collectors.base import CollectContext
+    from tests.conftest import FakeTrace
+
+    calls: list[dict[str, Any]] = []
+
+    class Http:
+        def get(self, url: str, **kwargs: Any) -> Any:
+            calls.append(kwargs)
+            return json_response({"items": []})
+
+    ctx = CollectContext(http=Http(), trace=FakeTrace(), config=_search_cfg(), now=NOW)
+    GitHubSearchCollector().fetch(ctx)
+    assert calls and calls[0]["retry_on_429"] is False

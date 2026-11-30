@@ -75,7 +75,10 @@ def load_sources(user_file: Path | None = None) -> SourceList:
             # utf-8-sig: Notepad and PowerShell 5 save UTF-8 with a BOM.
             user = tomllib.loads(user_file.read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-            raise FeedConfigError(f"{user_file.name} is not valid TOML: {exc}") from exc
+            # A broken user file must not stop the run: packaged sources still load.
+            detail = type(exc).__name__ if isinstance(exc, OSError) else str(exc)
+            warnings.append(f"{user_file.name} ignored, using packaged sources only: {detail}")
+            user = {}
         defaults = user.get("defaults")
         packaged = tomllib.loads(text).get("defaults") or {}
         merged = {**packaged, **(defaults if isinstance(defaults, Mapping) else {})}

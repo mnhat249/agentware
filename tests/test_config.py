@@ -74,3 +74,11 @@ def test_warnings_do_not_contain_absolute_paths(tmp_path: Path) -> None:
 
 def test_default_retry_after_cap_is_30() -> None:
     assert Settings().http.max_retry_after_s == 30.0
+
+
+def test_allow_private_hosts_setting_defaults_off_and_round_trips(tmp_path: Path) -> None:
+    assert Settings().http.allow_private_hosts is False
+    target = tmp_path / "settings.toml"
+    target.write_text("[http]\nallow_private_hosts = true\n", encoding="utf-8")
+    loaded, warnings = load_settings(target)
+    assert warnings == [] and loaded.http.allow_private_hosts is True

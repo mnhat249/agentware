@@ -182,12 +182,24 @@ def test_bad_custom_defaults_interval_ignored(tmp_path: Path) -> None:
     assert ids == {"rss:custom:a"} and "defaults.interval_min" in warnings[0]
 
 
-def test_invalid_toml_error_has_no_absolute_path(tmp_path: Path) -> None:
+def test_user_toml_syntax_error_falls_back_to_packaged_sources(tmp_path: Path) -> None:
     user = tmp_path / "feeds.toml"
     user.write_text("[[custom_rss", encoding="utf-8")
-    with pytest.raises(FeedConfigError) as err:
-        load_sources(user)
-    assert str(tmp_path) not in str(err.value)
+    loaded = load_sources(user)
+    assert {s.id for s in loaded} == {s.id for s in load_sources()}
+    assert len(loaded.warnings) == 1 and "feeds.toml" in loaded.warnings[0]
+    assert str(tmp_path) not in loaded.warnings[0]
+
+
+def test_user_toml_syntax_error_is_traced_by_registry(
+    conn: sqlite3.Connection, gateway: HttpGateway, ks: KillSwitch, tmp_path: Path
+) -> None:
+    user = tmp_path / "feeds.toml"
+    user.write_text("not = [valid", encoding="utf-8")
+    trace = FakeTrace()
+    registry = Registry(conn, load_sources(user), default_collectors())
+    registry.collect_all(http=gateway, trace=trace, killswitch=ks, now=NOW, only=set())
+    assert [e for e in trace.events if e["event"] == "warning" and "feeds.toml" in e["message"]]
 
 
 def test_registry_traces_load_warnings(

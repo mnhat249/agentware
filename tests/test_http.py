@@ -469,3 +469,79 @@ def test_default_retry_after_cap_is_30_seconds(killswitch: KillSwitch) -> None:
     gw2 = _gateway(lambda r: httpx.Response(429, headers={"Retry-After": "45"}), killswitch)
     with pytest.raises(RateLimitedError):
         gw2.get("https://example.com", source="t")
+
+
+def test_dns_results_are_cached_per_host(
+    killswitch: KillSwitch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    calls: list[str] = []
+
+    def fake_getaddrinfo(
+        host: str, *_a: object, **_k: object
+    ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+        calls.append(host)
+        return [(2, 1, 6, "", ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    gw = _gateway(lambda r: httpx.Response(200, text="ok"), killswitch, resolve_hosts=True)
+    gw.get("https://example.com/a", source="t")
+    gw.get("https://example.com/b", source="t")
+    gw.get("https://other.example.org/", source="t")
+    assert calls == ["example.com", "other.example.org"]
+
+
+def test_dns_timeout_is_a_retryable_network_error_not_a_hang(
+    killswitch: KillSwitch, fake_trace: FakeTrace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+    import threading
+    import time
+
+    release = threading.Event()
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: (release.wait(10), [])[1])
+    sleeps = Sleeps()
+    gw = _gateway(
+        lambda r: httpx.Response(200),
+        killswitch,
+        fake_trace,
+        sleep=sleeps,
+        resolve_hosts=True,
+        timeout_s=0.1,
+        retries=1,
+    )
+    started = time.monotonic()
+    try:
+        with pytest.raises(NetworkError, match="DNS lookup"):
+            gw.get("https://stuck.example.com/", source="t")
+    finally:
+        release.set()
+    assert time.monotonic() - started < 3
+    assert len(sleeps.calls) == 1  # it was retried once
+    assert fake_trace.events[0]["output"]["error"] == "NetworkError"
+    assert fake_trace.events[0]["attempts"] == 2
+
+
+def test_blocked_message_names_the_setting(killswitch: KillSwitch) -> None:
+    gw = _gateway(lambda r: httpx.Response(200), killswitch)
+    with pytest.raises(BlockedUrlError, match=r"http\.allow_private_hosts"):
+        gw.get("http://198.18.0.5/", source="t")
+
+
+def test_retry_on_429_can_be_turned_off(killswitch: KillSwitch) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(429, headers={"Retry-After": "5"})
+
+    sleeps = Sleeps()
+    gw = _gateway(handler, killswitch, sleep=sleeps)
+    with pytest.raises(RateLimitedError) as info:
+        gw.get("https://example.com", source="t", retry_on_429=False)
+    assert len(seen) == 1 and sleeps.calls == []
+    assert info.value.retry_at == NOW + timedelta(seconds=5)
+    with pytest.raises(RateLimitedError):
+        gw.get("https://example.com", source="t")
+    assert len(seen) == 5  # default: retried (1 + 3 retries) after the first call

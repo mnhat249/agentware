@@ -72,6 +72,7 @@ class GitHubSearchCollector:
                         "per_page": int(cfg.opt("per_page", 50)),
                     },
                     headers=_auth_headers(ctx),
+                    retry_on_429=False,  # our own rate-limit handling below runs at once
                 )
             except (HttpStatusError, RateLimitedError) as exc:
                 if isinstance(exc, RateLimitedError):

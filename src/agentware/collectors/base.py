@@ -31,6 +31,7 @@ class HttpClient(Protocol):
         params: Mapping[str, str | int] | None = None,
         headers: Mapping[str, str] | None = None,
         step: str = "collect",
+        retry_on_429: bool = True,
     ) -> HttpResponse | NotModified: ...
 
 
