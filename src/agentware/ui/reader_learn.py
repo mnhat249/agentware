@@ -228,11 +228,13 @@ class LearnBridgeMixin(Bridge):
         self,
         category: str,
         kind: str,
-        window: str,
+        period: str,
         query: str,
     ) -> JsonDict:
+        # Not "window": pywebview names the JS stub's parameters after these, and a parameter
+        # called window hides the page's window object, so the call never comes back.
         return self._learn(
-            lambda c, n: deadlines.list_deadlines(c, n, category, kind, window, query)
+            lambda c, n: deadlines.list_deadlines(c, n, category, kind, period, query)
         )
 
     def open_conference(self, event_id: str) -> JsonDict:

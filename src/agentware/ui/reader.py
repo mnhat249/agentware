@@ -30,7 +30,7 @@ from agentware.app.sources_api import SourceError
 from agentware.models import Field
 from agentware.pipeline import importance, personal
 from agentware.store import repo
-from agentware.timeutil import to_iso
+from agentware.timeutil import to_iso, utcnow
 from agentware.topics import list_topics
 from agentware.ui.bridge import AGENT_OFF, JsonDict
 from agentware.ui.process import process_alive
@@ -69,10 +69,13 @@ class ReaderBridge(PaperBridgeMixin, LearnBridgeMixin):
         self,
         *,
         alive: Callable[[int, datetime], bool] = process_alive,
+        clock: Callable[[], datetime] = utcnow,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self._process_alive = alive
+        self._clock = clock
+        self._spawned_at: datetime | None = None
 
     # --- the background agent ----------------------------------------------------
 
@@ -80,7 +83,16 @@ class ReaderBridge(PaperBridgeMixin, LearnBridgeMixin):
         if self._status().state in AGENT_OFF:
             return False
         snapshot = read_status(status_file(paths.data_dir()))
-        return snapshot is not None and self._process_alive(snapshot.pid, snapshot.updated_at)
+        if snapshot is None:
+            return False
+        if self._process_alive(snapshot.pid, snapshot.updated_at):
+            return True
+        # The status may have been written last by another process (`agentware run --once`
+        # beside the window) that has since exited. The agent this window started is still
+        # alive if it is running and the status was written after it started: an idle or
+        # paused agent only rewrites the status when something changes.
+        started_at = self._spawned_at
+        return self._starting() and started_at is not None and snapshot.updated_at > started_at
 
     def _starting(self) -> bool:
         return self._spawned is not None and self._spawned.poll() is None
@@ -91,6 +103,7 @@ class ReaderBridge(PaperBridgeMixin, LearnBridgeMixin):
             if self._agent_alive() or self._starting():
                 return {"ok": True, "started": False}
             try:
+                self._spawned_at = self._clock()
                 self._spawned = self._spawn_agent()
             except OSError as exc:
                 return {"ok": False, "error": f"Could not start the agent ({type(exc).__name__})."}

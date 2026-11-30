@@ -7,7 +7,7 @@ import os
 import sqlite3
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,7 @@ def reader(
         status=lambda: monitor.run_status(now=NOW),
         spawn_agent=lambda: sink.append(FakeProc()) or sink[-1],
         alive=lambda pid, seen_at: alive,
+        clock=lambda: NOW,
     )
 
 
@@ -220,3 +221,36 @@ def test_thread_bridge_roundtrip_and_errors(db: sqlite3.Connection) -> None:
     assert r.followed_authors()["authors"] == [{"id": "A1", "name": "Ada L."}]
     assert r.paper_neighbors(99999) is None
     assert r.delete_thread(made["id"])["ok"] is True and r.thread(made["id"]) is None
+
+
+def test_agent_started_by_the_window_stays_alive_after_a_cli_run(db: sqlite3.Connection) -> None:
+    # Found while recording the demo: `agentware run --once` beside the window rewrote
+    # status.json with its own pid and exited. The window's paused agent only republishes on
+    # change, so the status line said "Starting…" forever.
+    spawned: list[Any] = []
+    r = reader(spawned=spawned, alive=False)  # the pid in status.json is gone
+    assert r.ensure_agent()["started"] is True
+    assert r.status()["state"] == "starting"  # nothing written since the agent was started
+    write_status("paused", updated=NOW + timedelta(minutes=1))  # left by the finished CLI run
+    r.pause_schedule()
+    assert r.status()["state"] == "paused"
+    assert r.ensure_agent()["started"] is False  # still one agent
+    spawned[0].poll = lambda: 0  # the window's agent exits
+    assert r.status()["state"] == "not_responding"
+
+
+def test_no_bridge_method_shadows_a_browser_global() -> None:
+    # pywebview builds each JS stub from the Python parameter names, so a parameter called
+    # `window` hides the page's window object inside the stub and the call can never return
+    # (found while recording the demo: Deadlines always said "Couldn't load deadlines.").
+    import inspect
+
+    reserved = {"window", "document", "self_", "globalThis", "pywebview", "arguments"}
+    bad = [
+        f"{name}({param})"
+        for name, fn in inspect.getmembers(ReaderBridge, inspect.isfunction)
+        if not name.startswith("_")
+        for param in inspect.signature(fn).parameters
+        if param in reserved
+    ]
+    assert bad == []
